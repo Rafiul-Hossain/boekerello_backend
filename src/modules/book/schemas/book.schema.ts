@@ -1,0 +1,73 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { Document, Types } from 'mongoose';
+import {
+  AgeCategory,
+  ThemeType,
+  SubjectType,
+  SpecialMessageType,
+  IllustrationStyleType,
+  FontType,
+  SpecialEventType,
+  BookStatus,
+} from '../../../common/enums/book.enum';
+import { Character, CharacterSchema } from './character.schema';
+
+export type BookDocument = Book & Document;
+
+@Schema({ timestamps: true })
+export class Book {
+  @Prop({ type: Types.ObjectId, ref: 'User', required: true, index: true })
+  owner: Types.ObjectId;
+
+  // ---- Step 1-7: wizard selections ----
+  @Prop({ type: String, enum: AgeCategory, required: true })
+  ageCategory: AgeCategory;
+
+  @Prop({ type: String, enum: ThemeType, required: true })
+  theme: ThemeType;
+
+  @Prop({ type: String, enum: SubjectType, required: true })
+  subject: SubjectType;
+
+  @Prop({ type: String, enum: SpecialMessageType, required: true })
+  specialMessage: SpecialMessageType;
+
+  @Prop({ type: String, enum: IllustrationStyleType, required: true })
+  illustrationStyle: IllustrationStyleType;
+
+  @Prop({ type: String, enum: FontType, required: true })
+  font: FontType;
+
+  @Prop({ required: true, trim: true })
+  language: string; // free text — driven by Google language list on frontend
+
+  @Prop({ trim: true })
+  regionalVariant?: string; // e.g. "Standard (Brits Engls)"
+
+  // ---- Step 8: characters (1..N, repeatable block) ----
+  @Prop({ type: [CharacterSchema], validate: (v: Character[]) => v.length > 0 })
+  characters: Character[];
+
+  // ---- Step 9: special event (optional) ----
+  @Prop({ type: String, enum: SpecialEventType })
+  specialEvent?: SpecialEventType;
+
+  // ---- Step 10: creator / story details ----
+  @Prop({ required: true, trim: true })
+  creatorName: string;
+
+  @Prop({ trim: true })
+  foreword?: string; // free-form story description / inspiring message
+
+  @Prop()
+  voiceRecordingUrl?: string; // Cloudinary secure_url (audio)
+
+  @Prop()
+  voiceRecordingPublicId?: string;
+
+  // ---- status ----
+  @Prop({ type: String, enum: BookStatus, default: BookStatus.SUBMITTED })
+  status: BookStatus;
+}
+
+export const BookSchema = SchemaFactory.createForClass(Book);
