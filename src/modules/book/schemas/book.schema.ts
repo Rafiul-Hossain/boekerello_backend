@@ -12,6 +12,14 @@ import {
 } from '../../../common/enums/book.enum';
 import { Character, CharacterSchema } from './character.schema';
 
+@Schema({ _id: false })
+export class GeneratedPage {
+  @Prop({ required: true }) pageNumber: number;
+  @Prop({ required: true }) text: string;
+  @Prop() imageUrl?: string;
+}
+export const GeneratedPageSchema = SchemaFactory.createForClass(GeneratedPage);
+
 export type BookDocument = Book & Document;
 
 @Schema({ timestamps: true })
@@ -64,6 +72,22 @@ export class Book {
 
   @Prop()
   voiceRecordingPublicId?: string;
+
+  // ---- AI-generated output (populated after AI response) ----
+  @Prop({ type: [GeneratedPageSchema], default: [] })
+  pages: GeneratedPage[];
+
+  @Prop()
+  coverImageUrl?: string;
+
+  @Prop()
+  pdfUrl?: string;
+
+    @Prop()
+  generationAmount?: number; // set once payment module charges for generation
+
+  @Prop()
+  generationError?: string; // populated if AI call fails
 
   // ---- status ----
   @Prop({ type: String, enum: BookStatus, default: BookStatus.SUBMITTED })

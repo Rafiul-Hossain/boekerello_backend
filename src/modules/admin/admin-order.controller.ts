@@ -1,0 +1,53 @@
+import { Controller, Get, Patch, Param, Query, Body } from '@nestjs/common';
+import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { Roles } from '../../common/decorators/roles.decorator';
+import { RoleType } from '../../common/enums/role.enum';
+import { AdminOrderService } from './admin-order.service';
+import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
+import { PrintOrderStatus } from '../../common/enums/print-order.enum';
+
+@ApiTags('Admin - Orders')
+@ApiBearerAuth('access-token')
+@Roles(RoleType.ADMIN)
+@Controller('admin/orders')
+export class AdminOrderController {
+  constructor(private readonly adminOrderService: AdminOrderService) {}
+
+  @Get('cards')
+  @ApiOperation({ summary: '4 order summary cards' })
+  async getCards() {
+    const data = await this.adminOrderService.getCards();
+    return { message: 'Order cards fetched successfully', data };
+  }
+
+  @Get()
+  @ApiOperation({ summary: 'Orders table — filter tabs + search + pagination' })
+  async findAll(
+    @Query('status') status?: PrintOrderStatus,
+    @Query('search') search?: string,
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
+  ) {
+    const data = await this.adminOrderService.findAll(
+      status,
+      search,
+      page ? Number(page) : 1,
+      limit ? Number(limit) : 9,
+    );
+    return { message: 'Orders fetched successfully', ...data };
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Single order detail — tracking + customer + book preview' })
+  async findOne(@Param('id') id: string) {
+    const data = await this.adminOrderService.findOne(id);
+    return { message: 'Order details fetched successfully', data };
+  }
+
+  @Patch(':id/status')
+  @ApiOperation({ summary: 'Update order status (tracking step)' })
+  async updateStatus(@Param('id') id: string, @Body() dto: UpdateOrderStatusDto) {
+    const data = await this.adminOrderService.updateStatus(id, dto.status);
+    return { message: 'Order status updated successfully', data };
+  }
+}

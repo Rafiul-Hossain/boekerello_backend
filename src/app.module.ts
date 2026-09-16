@@ -10,6 +10,8 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { DatabaseModule } from './infrastructure/database/database.module';
 import { BookModule } from './modules/book/book.module';
+import { PrintOrderModule } from './modules/print-order/print-order.module';
+import { AdminModule } from './modules/admin/admin.module';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -33,6 +35,8 @@ import { BookModule } from './modules/book/book.module';
     AuthModule,
     UserModule,
     BookModule,
+    PrintOrderModule,
+    AdminModule,
   ],
   controllers: [AppController],
   providers: [

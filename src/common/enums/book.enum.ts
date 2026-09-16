@@ -100,8 +100,9 @@ export enum SpecialEventType {
 export enum BookStatus {
   DRAFT = 'DRAFT',
   SUBMITTED = 'SUBMITTED',
-  // NOTE: AI-pipeline statuses (GENERATING, COMPLETED, etc.) intentionally
-  // not added yet — that module isn't built.
+  GENERATING = 'GENERATING',
+  COMPLETED = 'COMPLETED',
+  FAILED = 'FAILED',
 }
 
 /**
