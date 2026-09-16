@@ -1,0 +1,6 @@
+export enum PrintOrderStatus {
+  PAYMENT_PENDING = 'PAYMENT_PENDING',
+  PRINTING = 'PRINTING',
+  SHIPPED = 'SHIPPED',
+  DELIVERED = 'DELIVERED',
+}

@@ -18,6 +18,7 @@ import {
 import { BookService } from './book.service';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { createDiskStorage, FILE_SIZE_LIMITS } from '../../common/utils/multer.util';
+import { RoleType } from '../../common/enums/role.enum';
 
 @ApiTags('Books') // NEW
 @ApiBearerAuth('access-token') // NEW — must match name used in main.ts addBearerAuth()
@@ -93,9 +94,9 @@ export class BookController {
   }
 
   @Get()
-  @ApiOperation({ summary: "Get current user's books" }) // NEW
-  async findAll(@CurrentUser('_id') userId: string) {
-    const books = await this.bookService.findAllForUser(userId);
+  @ApiOperation({ summary: "Get books — all books for Admin, own books for User" })
+  async findAll(@CurrentUser() user: { _id: string; role: RoleType }) {
+    const books = await this.bookService.findAllForUser(user._id, user.role);
     return { message: 'Books fetched successfully', data: books };
   }
 

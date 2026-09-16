@@ -7,24 +7,22 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
+import axios from 'axios';
+import { ConfigService } from '@nestjs/config';
 import { Book, BookDocument } from './schemas/book.schema';
 import { CreateBookDto } from './dto/create-book.dto';
 import { CharacterType, BookStatus } from '../../common/enums/book.enum';
 import { CloudinaryService } from '../../infrastructure/cloudinary/cloudinary.service';
+import { RoleType } from '../../common/enums/role.enum';
 
 @Injectable()
 export class BookService {
   constructor(
     @InjectModel(Book.name) private readonly bookModel: Model<BookDocument>,
     private readonly cloudinaryService: CloudinaryService,
+    private readonly configService: ConfigService,
   ) {}
 
-  /**
-   * Single "create book" entry point.
-   * `rawData` = JSON.parse()'d string sent under the "data" field of the
-   * multipart form (since nested arrays/objects can't travel as plain
-   * multipart fields). Files arrive separately via Multer.
-   */
   async create(
     ownerId: string,
     rawData: unknown,
@@ -34,10 +32,8 @@ export class BookService {
     },
   ) {
     const dto = await this.validateDto(rawData);
-
     this.assertCharacterFieldsMatchType(dto);
 
-    // characterPhotos[i] maps 1:1 by array position to dto.characters[i]
     const photos = files.characterPhotos ?? [];
     if (photos.length && photos.length !== dto.characters.length) {
       throw new BadRequestException(
@@ -48,19 +44,13 @@ export class BookService {
     const characters = await Promise.all(
       dto.characters.map(async (char, index) => {
         const file = photos[index];
-        if (!file) return { ...char }; // photo optional per screenshots
-
+        if (!file) return { ...char };
         const uploaded = await this.cloudinaryService.upload(
           file.path,
           `character-${ownerId}-${Date.now()}-${index}`,
           `storybook/characters/${ownerId}`,
         );
-
-        return {
-          ...char,
-          photoUrl: uploaded.url,
-          photoPublicId: uploaded.publicId,
-        };
+        return { ...char, photoUrl: uploaded.url, photoPublicId: uploaded.publicId };
       }),
     );
 
@@ -77,6 +67,8 @@ export class BookService {
       voiceRecordingPublicId = uploaded.publicId;
     }
 
+    // Save the submission first (status SUBMITTED) so nothing is lost
+    // even if the AI call fails.
     const book = await this.bookModel.create({
       owner: ownerId,
       ageCategory: dto.ageCategory,
@@ -96,7 +88,54 @@ export class BookService {
       status: BookStatus.SUBMITTED,
     });
 
+    // Synchronous call — AI team's response, in the SAME request, contains
+    // the generated result (per their confirmation).
+    book.status = BookStatus.GENERATING;
+    await book.save();
+
+    try {
+      const generated = await this.callAiGeneration(book);
+
+      book.pages = generated.pages ?? [];
+      book.coverImageUrl = generated.coverImageUrl;
+      book.pdfUrl = generated.pdfUrl;
+      book.status = BookStatus.COMPLETED;
+      book.generationError = undefined;
+    } catch (err: any) {
+      book.status = BookStatus.FAILED;
+      book.generationError = err.message ?? 'AI generation failed';
+    }
+
+    await book.save();
     return book;
+  }
+
+  /**
+   * ⚠️ ASSUMPTION — response shape { pages, coverImageUrl, pdfUrl } is a
+   * best guess pending AI team's actual response contract. Update this
+   * mapping once confirmed.
+   */
+  private async callAiGeneration(book: BookDocument): Promise<{
+    pages?: { pageNumber: number; text: string; imageUrl?: string }[];
+    coverImageUrl?: string;
+    pdfUrl?: string;
+  }> {
+    const url = this.configService.get<string>('ai.bookGenerationUrl');
+    if (!url) {
+      throw new Error('AI_BOOK_GENERATION_URL not configured');
+    }
+
+    const response = await axios.post(url, book, {
+      headers: {
+        'Content-Type': 'application/json',
+        ...(this.configService.get<string>('ai.apiKey')
+          ? { Authorization: `Bearer ${this.configService.get<string>('ai.apiKey')}` }
+          : {}),
+      },
+      timeout: 120_000, // 2 min — adjust once AI team confirms typical duration
+    });
+
+    return response.data;
   }
 
   async findOne(id: string, ownerId: string) {
@@ -105,8 +144,14 @@ export class BookService {
     return book;
   }
 
-  async findAllForUser(ownerId: string) {
-    return this.bookModel.find({ owner: ownerId }).sort({ createdAt: -1 });
+  /**
+   * Single method for both roles:
+   * - ADMIN → sees ALL books (no owner filter)
+   * - USER  → sees only their own books
+   */
+  async findAllForUser(userId: string, role: RoleType) {
+    const filter = role === RoleType.ADMIN ? {} : { owner: userId };
+    return this.bookModel.find(filter).sort({ createdAt: -1 });
   }
 
   // ---- helpers ----
@@ -134,7 +179,6 @@ export class BookService {
     return dto;
   }
 
-  /** Cross-field check class-validator's @ValidateIf can't fully express for embedded arrays */
   private assertCharacterFieldsMatchType(dto: CreateBookDto) {
     dto.characters.forEach((char, i) => {
       if (char.type === CharacterType.PERSON && (!char.name || !char.gender || char.age === undefined)) {

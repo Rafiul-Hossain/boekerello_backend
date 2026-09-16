@@ -4,6 +4,7 @@ import * as bcrypt from 'bcryptjs';
 import * as jwt from 'jsonwebtoken';
 import { RoleType } from '../../../common/enums/role.enum';
 import { BCRYPT_ROUNDS } from '../../../core/constants';
+import { UserStatus } from '../../../common/enums/user-status.enum';
 
 
 @Schema({ _id: false })
@@ -51,6 +52,8 @@ export class User {
   @Prop({ default: null })  resetExpires?: Date;
   @Prop({ default: false }) isVerified: boolean;
 
+  @Prop({ type: String, enum: UserStatus, default: UserStatus.ACTIVE })
+  status: UserStatus;
   @Prop({ default: null }) refreshToken?: string;
 
   @Prop({ default: false }) hasActiveSubscription: boolean;
