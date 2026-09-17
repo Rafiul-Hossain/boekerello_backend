@@ -1,8 +1,4 @@
-import {
-  Injectable,
-  BadRequestException,
-  UnprocessableEntityException,
-} from '@nestjs/common';
+import {Injectable,BadRequestException,UnprocessableEntityException,} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { plainToInstance } from 'class-transformer';
@@ -14,7 +10,7 @@ import { CreateBookDto } from './dto/create-book.dto';
 import { CharacterType, BookStatus } from '../../common/enums/book.enum';
 import { CloudinaryService } from '../../infrastructure/cloudinary/cloudinary.service';
 import { RoleType } from '../../common/enums/role.enum';
-
+import { THEME_SUBJECT_MAP } from '../../common/enums/theme-subject.map';
 @Injectable()
 export class BookService {
   constructor(
@@ -33,6 +29,11 @@ export class BookService {
   ) {
     const dto = await this.validateDto(rawData);
     this.assertCharacterFieldsMatchType(dto);
+        if (!THEME_SUBJECT_MAP[dto.theme]?.includes(dto.subject)) {
+      throw new UnprocessableEntityException(
+        `Subject "${dto.subject}" is not valid for theme "${dto.theme}".`,
+      );
+    }
 
     const photos = files.characterPhotos ?? [];
     if (photos.length && photos.length !== dto.characters.length) {

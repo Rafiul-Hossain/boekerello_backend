@@ -15,6 +15,7 @@ import {
 } from './dto/auth.dto';
 import { EmailService } from '../../infrastructure/email/email.service';
 import { generateOtp } from '../../common/utils/otp.util';
+import { UserStatus } from '../../common/enums/user-status.enum';
 
 
 @Injectable()
@@ -66,10 +67,18 @@ export class AuthService {
     };
   }
 
-  async login(dto: LoginDto) {
+   async login(dto: LoginDto) {
     const user = await this.userModel.findOne({ email: dto.email }).select('+password');
     if (!user) {
       throw new HttpException('User not found', HttpStatus.NOT_FOUND);
+    }
+
+    // NEW — block suspended users
+    if (user.status === UserStatus.SUSPENDED) {
+      throw new HttpException(
+        'Your account has been suspended. Please contact support.',
+        HttpStatus.FORBIDDEN,
+      );
     }
 
     const isMatch = await user.comparePassword(dto.password);
