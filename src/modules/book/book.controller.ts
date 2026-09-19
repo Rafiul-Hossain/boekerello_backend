@@ -14,32 +14,33 @@ import {
   ApiConsumes,
   ApiBody,
   ApiOperation,
-} from '@nestjs/swagger'; // NEW
+} from '@nestjs/swagger';
 import { BookService } from './book.service';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { createDiskStorage, FILE_SIZE_LIMITS } from '../../common/utils/multer.util';
 import { RoleType } from '../../common/enums/role.enum';
+import { Public } from '../../common/decorators/public.decorator';
 
-@ApiTags('Books') // NEW
-@ApiBearerAuth('access-token') // NEW — must match name used in main.ts addBearerAuth()
+@ApiTags('Books')
 @Controller('books')
 export class BookController {
   constructor(private readonly bookService: BookService) {}
 
   @Post()
-  @ApiOperation({ summary: 'Create a personalized storybook (full wizard, single request)' }) // NEW
-  @ApiConsumes('multipart/form-data') // NEW
-  @ApiBody({ // NEW
+  @Public() // account is created/logged-in INSIDE this request — no token needed to call it
+  @ApiOperation({ summary: 'Create a personalized storybook + register/login user (single request)' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
     schema: {
       type: 'object',
       required: ['data'],
       properties: {
         data: {
           type: 'string',
-          description: 'JSON.stringify(CreateBookDto) — see example below',
+          description: 'JSON.stringify(CreateBookDto) — includes the "user" object as the last wizard step',
           example: JSON.stringify({
             ageCategory: '3-5',
-            theme: 'ADVENTURE',
+            theme: 'ADVENTURE_AND_CAREERS',
             subject: 'AIRPLANE',
             specialMessage: 'COURAGE',
             illustrationStyle: 'ANIMATION_3D',
@@ -53,6 +54,13 @@ export class BookController {
             specialEvent: 'BIRTHDAY',
             creatorName: 'Mum & Dad',
             foreword: "A story about Lily's first flying adventure with her dog Max.",
+            user: {
+              name: 'Jane Doe',
+              country: 'United Kingdom',
+              email: 'jane@example.com',
+              confirmEmail: 'jane@example.com',
+              password: 'strongpassword123',
+            },
           }),
         },
         characterPhotos: {
@@ -81,7 +89,6 @@ export class BookController {
     ),
   )
   async create(
-    @CurrentUser('_id') userId: string,
     @Body('data') data: string,
     @UploadedFiles()
     files: {
@@ -89,19 +96,21 @@ export class BookController {
       voiceRecording?: Express.Multer.File[];
     },
   ) {
-    const book = await this.bookService.create(userId, data, files);
-    return { message: 'Book created successfully', data: book };
+    const result = await this.bookService.create(data, files);
+    return { message: 'Book created successfully', data: result };
   }
 
   @Get()
-  @ApiOperation({ summary: "Get books — all books for Admin, own books for User" })
+  @ApiBearerAuth('access-token')
+  @ApiOperation({ summary: 'Get books — all books for Admin, own books for User' })
   async findAll(@CurrentUser() user: { _id: string; role: RoleType }) {
     const books = await this.bookService.findAllForUser(user._id, user.role);
     return { message: 'Books fetched successfully', data: books };
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Get one book by id' }) // NEW
+  @ApiBearerAuth('access-token')
+  @ApiOperation({ summary: 'Get one book by id' })
   async findOne(@CurrentUser('_id') userId: string, @Param('id') id: string) {
     const book = await this.bookService.findOne(id, userId);
     return { message: 'Book fetched successfully', data: book };
