@@ -10,6 +10,8 @@ import {
   ValidateIf,
   ValidateNested,
   ArrayMinSize,
+  IsEmail,
+  MinLength,
 } from 'class-validator';
 import {
   AgeCategory,
@@ -62,11 +64,32 @@ export class CreateCharacterDto {
   @IsNotEmpty()
   animalSpecies?: string;
 
-  // ---- OBJECT ---- (⚠️ placeholder fields, pending confirmation — see book.enum.ts note)
+  // ---- OBJECT ---- (⚠️ placeholder fields, pending confirmation)
   @ValidateIf((o) => o.type === CharacterType.OBJECT)
   @IsString()
   @IsNotEmpty()
   objectName?: string;
+}
+
+// NEW — last wizard step: registration/login fields
+export class BookUserDetailsDto {
+  @IsString()
+  @IsNotEmpty()
+  name: string;
+
+  @IsString()
+  @IsNotEmpty()
+  country: string;
+
+  @IsEmail()
+  email: string;
+
+  @IsEmail()
+  confirmEmail: string;
+
+  @IsString()
+  @MinLength(8)
+  password: string;
 }
 
 export class CreateBookDto {
@@ -113,4 +136,8 @@ export class CreateBookDto {
   @IsOptional()
   @IsString()
   foreword?: string;
+
+  @ValidateNested()
+  @Type(() => BookUserDetailsDto)
+  user: BookUserDetailsDto; // NEW
 }

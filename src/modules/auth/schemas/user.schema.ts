@@ -41,7 +41,8 @@ export class User {
   @Prop({ default: null }) stripeAccountId?: string;
   @Prop({ default: '' })   bio?: string;
   @Prop({ type: AddressSchema, default: () => ({}) }) address?: Address;
-
+   @Prop({ trim: true })
+  country?: string;
   @Prop({ default: '' })               profileImage?: string;
   @Prop({ type: [String], default: [] }) multiProfileImage: string[];
   @Prop({ default: '' })               pdfFile?: string;

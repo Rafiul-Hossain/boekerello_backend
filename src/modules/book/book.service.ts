@@ -1,26 +1,34 @@
-import {Injectable,BadRequestException,UnprocessableEntityException,} from '@nestjs/common';
+import {
+  Injectable,
+  BadRequestException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import axios from 'axios';
+import * as jwt from 'jsonwebtoken';
 import { ConfigService } from '@nestjs/config';
 import { Book, BookDocument } from './schemas/book.schema';
-import { CreateBookDto } from './dto/create-book.dto';
+import { CreateBookDto, BookUserDetailsDto } from './dto/create-book.dto';
 import { CharacterType, BookStatus } from '../../common/enums/book.enum';
 import { CloudinaryService } from '../../infrastructure/cloudinary/cloudinary.service';
 import { RoleType } from '../../common/enums/role.enum';
 import { THEME_SUBJECT_MAP } from '../../common/enums/theme-subject.map';
+import { PRICING } from '../../common/constants/pricing.constant';
+import { User, UserDocument } from '../auth/schemas/user.schema';
+
 @Injectable()
 export class BookService {
   constructor(
     @InjectModel(Book.name) private readonly bookModel: Model<BookDocument>,
+    @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
     private readonly cloudinaryService: CloudinaryService,
     private readonly configService: ConfigService,
   ) {}
 
   async create(
-    ownerId: string,
     rawData: unknown,
     files: {
       characterPhotos?: Express.Multer.File[];
@@ -29,11 +37,20 @@ export class BookService {
   ) {
     const dto = await this.validateDto(rawData);
     this.assertCharacterFieldsMatchType(dto);
-        if (!THEME_SUBJECT_MAP[dto.theme]?.includes(dto.subject)) {
+
+    if (!THEME_SUBJECT_MAP[dto.theme]?.includes(dto.subject)) {
       throw new UnprocessableEntityException(
         `Subject "${dto.subject}" is not valid for theme "${dto.theme}".`,
       );
     }
+
+    if (dto.user.email !== dto.user.confirmEmail) {
+      throw new BadRequestException('Email and confirm email do not match');
+    }
+
+    // Resolve or create the user (find-or-create-then-login)
+    const { user, accessToken, refreshToken } = await this.resolveUser(dto.user);
+    const ownerId = user._id.toString();
 
     const photos = files.characterPhotos ?? [];
     if (photos.length && photos.length !== dto.characters.length) {
@@ -68,8 +85,6 @@ export class BookService {
       voiceRecordingPublicId = uploaded.publicId;
     }
 
-    // Save the submission first (status SUBMITTED) so nothing is lost
-    // even if the AI call fails.
     const book = await this.bookModel.create({
       owner: ownerId,
       ageCategory: dto.ageCategory,
@@ -89,8 +104,6 @@ export class BookService {
       status: BookStatus.SUBMITTED,
     });
 
-    // Synchronous call — AI team's response, in the SAME request, contains
-    // the generated result (per their confirmation).
     book.status = BookStatus.GENERATING;
     await book.save();
 
@@ -101,6 +114,7 @@ export class BookService {
       book.coverImageUrl = generated.coverImageUrl;
       book.pdfUrl = generated.pdfUrl;
       book.status = BookStatus.COMPLETED;
+      book.generationAmount = PRICING.BOOK_GENERATION_AMOUNT;
       book.generationError = undefined;
     } catch (err: any) {
       book.status = BookStatus.FAILED;
@@ -108,13 +122,63 @@ export class BookService {
     }
 
     await book.save();
-    return book;
+
+    return {
+      book,
+      user: {
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+      },
+      accessToken,
+      refreshToken,
+    };
+  }
+
+  /**
+   * Find-or-create-then-login:
+   * - Email doesn't exist → create new account
+   * - Email exists → verify password → log in
+   * - Email exists, wrong password → reject
+   */
+  private async resolveUser(details: BookUserDetailsDto) {
+    let user = await this.userModel.findOne({ email: details.email }).select('+password');
+
+    if (user) {
+      const isMatch = await user.comparePassword(details.password);
+      if (!isMatch) {
+        throw new BadRequestException(
+          'An account with this email already exists. Please enter the correct password to continue, or log in first.',
+        );
+      }
+    } else {
+      user = await this.userModel.create({
+        name: details.name,
+        email: details.email,
+        password: details.password,
+        country: details.country,
+      });
+    }
+
+    const payload = { _id: user._id.toString(), role: user.role };
+    const accessSecret = this.configService.get<string>('auth.accessTokenSecret')!;
+    const accessExpires = this.configService.get<string>('auth.accessTokenExpires', '7d');
+    const refreshSecret = this.configService.get<string>('auth.refreshTokenSecret')!;
+    const refreshExpires = this.configService.get<string>('auth.refreshTokenExpires', '10d');
+
+    const accessToken = jwt.sign(payload, accessSecret, { expiresIn: accessExpires as any });
+    const refreshToken = jwt.sign(payload, refreshSecret, { expiresIn: refreshExpires as any });
+
+    user.refreshToken = refreshToken;
+    await user.save({ validateBeforeSave: false });
+
+    return { user, accessToken, refreshToken };
   }
 
   /**
    * ⚠️ ASSUMPTION — response shape { pages, coverImageUrl, pdfUrl } is a
-   * best guess pending AI team's actual response contract. Update this
-   * mapping once confirmed.
+   * best guess pending AI team's actual response contract.
    */
   private async callAiGeneration(book: BookDocument): Promise<{
     pages?: { pageNumber: number; text: string; imageUrl?: string }[];
@@ -133,7 +197,7 @@ export class BookService {
           ? { Authorization: `Bearer ${this.configService.get<string>('ai.apiKey')}` }
           : {}),
       },
-      timeout: 120_000, // 2 min — adjust once AI team confirms typical duration
+      timeout: 120_000,
     });
 
     return response.data;
@@ -145,17 +209,10 @@ export class BookService {
     return book;
   }
 
-  /**
-   * Single method for both roles:
-   * - ADMIN → sees ALL books (no owner filter)
-   * - USER  → sees only their own books
-   */
   async findAllForUser(userId: string, role: RoleType) {
     const filter = role === RoleType.ADMIN ? {} : { owner: userId };
     return this.bookModel.find(filter).sort({ createdAt: -1 });
   }
-
-  // ---- helpers ----
 
   private async validateDto(rawData: unknown): Promise<CreateBookDto> {
     let parsed: unknown = rawData;
