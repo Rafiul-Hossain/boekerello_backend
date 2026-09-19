@@ -12,6 +12,7 @@ import { DatabaseModule } from './infrastructure/database/database.module';
 import { BookModule } from './modules/book/book.module';
 import { PrintOrderModule } from './modules/print-order/print-order.module';
 import { AdminModule } from './modules/admin/admin.module';
+import { CartModule } from './modules/cart/cart.module';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -37,6 +38,7 @@ import { AdminModule } from './modules/admin/admin.module';
     BookModule,
     PrintOrderModule,
     AdminModule,
+    CartModule,
   ],
   controllers: [AppController],
   providers: [
