@@ -142,6 +142,7 @@ export class BookService {
       book.coverImageUrl = generated.coverImageUrl;
       book.pdfUrl = generated.pdfUrl;
       book.status = BookStatus.COMPLETED;
+      book.generationAmount = PRICING.BOOK_GENERATION_AMOUNT;
       book.generationError = undefined;
     } catch (err: any) {
       book.status = BookStatus.FAILED;

@@ -23,6 +23,7 @@ import { Public } from '../../common/decorators/public.decorator';
 import { createDiskStorage, FILE_SIZE_LIMITS } from '../../common/utils/multer.util';
 import { RoleType } from '../../common/enums/role.enum';
 
+
 @ApiTags('Books')
 @Controller('books')
 export class BookController {
@@ -63,6 +64,7 @@ export class BookController {
             specialEvent: 'BIRTHDAY',
             creatorName: 'Mum & Dad',
             foreword: "A story about Lily's first flying adventure with her dog Max.",
+            
             user: {
               name: 'Jane Doe',
               country: 'United Kingdom',
