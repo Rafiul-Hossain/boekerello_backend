@@ -87,6 +87,12 @@ export class Book {
   generationAmount?: number; // set once payment module charges for generation
 
   @Prop()
+  stripeSessionId?: string;
+
+  @Prop()
+  paidAt?: Date;
+
+  @Prop()
   generationError?: string; // populated if AI call fails
 
   // ---- status ----

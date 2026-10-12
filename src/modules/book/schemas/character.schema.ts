@@ -21,9 +21,6 @@ export class Character {
   @Prop({ trim: true }) animalName?: string;
   @Prop({ trim: true }) animalSpecies?: string;
 
-  // ---- OBJECT fields ----
-  // ⚠️ ASSUMPTION — screenshots did not include Object-specific fields.
-  // Using a minimal placeholder (name only) until Rik confirms the real fields.
   @Prop({ trim: true }) objectName?: string;
 
   // ---- shared ----

@@ -13,6 +13,9 @@ import { BookModule } from './modules/book/book.module';
 import { PrintOrderModule } from './modules/print-order/print-order.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { CartModule } from './modules/cart/cart.module';
+import { PaymentsModule } from './modules/payments/payments.module';
+import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
+import { RolesGuard } from './common/guards/roles.guard';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -39,11 +42,14 @@ import { CartModule } from './modules/cart/cart.module';
     PrintOrderModule,
     AdminModule,
     CartModule,
+    PaymentsModule,
   ],
   controllers: [AppController],
   providers: [
     AppService,
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
+      { provide: APP_GUARD, useClass: ThrottlerGuard },
+      { provide: APP_GUARD, useClass: JwtAuthGuard },
+      { provide: APP_GUARD, useClass: RolesGuard },
   ],
 })
 

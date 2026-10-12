@@ -220,6 +220,7 @@ export enum SpecialEventType {
 
 export enum BookStatus {
   DRAFT = 'DRAFT',
+  PENDING_PAYMENT = 'PENDING_PAYMENT',
   SUBMITTED = 'SUBMITTED',
   GENERATING = 'GENERATING',
   COMPLETED = 'COMPLETED',

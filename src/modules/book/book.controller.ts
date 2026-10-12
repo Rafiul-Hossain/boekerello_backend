@@ -6,6 +6,7 @@ import {
   Body,
   UseInterceptors,
   UploadedFiles,
+  Logger,
 } from '@nestjs/common';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import {
@@ -16,19 +17,28 @@ import {
   ApiOperation,
 } from '@nestjs/swagger';
 import { BookService } from './book.service';
+import { PaymentsService } from '../payments/payments.service';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Public } from '../../common/decorators/public.decorator';
 import { createDiskStorage, FILE_SIZE_LIMITS } from '../../common/utils/multer.util';
 import { RoleType } from '../../common/enums/role.enum';
-import { Public } from '../../common/decorators/public.decorator';
+
 
 @ApiTags('Books')
 @Controller('books')
 export class BookController {
-  constructor(private readonly bookService: BookService) {}
+  private readonly logger = new Logger(BookController.name);
+
+  constructor(
+    private readonly bookService: BookService,
+    private readonly paymentsService: PaymentsService,
+  ) {}
 
   @Post()
-  @Public() // account is created/logged-in INSIDE this request — no token needed to call it
-  @ApiOperation({ summary: 'Create a personalized storybook + register/login user (single request)' })
+  @Public() // account is created/logged-in INSIDE this request, so no token is needed to call it
+  @ApiOperation({
+    summary: 'Save the book + register/login the user, then return the Stripe checkout URL',
+  })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {
@@ -37,7 +47,7 @@ export class BookController {
       properties: {
         data: {
           type: 'string',
-          description: 'JSON.stringify(CreateBookDto) — includes the "user" object as the last wizard step',
+          description: 'JSON.stringify(CreateBookDto), including the "user" object',
           example: JSON.stringify({
             ageCategory: '3-5',
             theme: 'ADVENTURE_AND_CAREERS',
@@ -54,6 +64,7 @@ export class BookController {
             specialEvent: 'BIRTHDAY',
             creatorName: 'Mum & Dad',
             foreword: "A story about Lily's first flying adventure with her dog Max.",
+            
             user: {
               name: 'Jane Doe',
               country: 'United Kingdom',
@@ -97,12 +108,28 @@ export class BookController {
     },
   ) {
     const result = await this.bookService.create(data, files);
-    return { message: 'Book created successfully', data: result };
+
+    // The book is already saved. If Stripe fails, keep it and return checkout: null,
+    // so the client can retry via POST /payments/generation/checkout.
+    let checkout: { checkoutUrl: string | null; sessionId: string } | null = null;
+    try {
+      checkout = await this.paymentsService.createGenerationCheckout(
+        result.user._id.toString(),
+        result.book._id.toString(),
+      );
+    } catch (err: any) {
+      this.logger.error(`Checkout creation failed for book ${result.book._id}: ${err.message}`);
+    }
+
+    return {
+      message: 'Book created. Continue to payment to start generation.',
+      data: { ...result, checkout },
+    };
   }
 
   @Get()
   @ApiBearerAuth('access-token')
-  @ApiOperation({ summary: 'Get books — all books for Admin, own books for User' })
+  @ApiOperation({ summary: 'Get books: all books for Admin, own books for User' })
   async findAll(@CurrentUser() user: { _id: string; role: RoleType }) {
     const books = await this.bookService.findAllForUser(user._id, user.role);
     return { message: 'Books fetched successfully', data: books };
@@ -110,7 +137,7 @@ export class BookController {
 
   @Get(':id')
   @ApiBearerAuth('access-token')
-  @ApiOperation({ summary: 'Get one book by id' })
+  @ApiOperation({ summary: 'Get one book by id (also used to poll generation status)' })
   async findOne(@CurrentUser('_id') userId: string, @Param('id') id: string) {
     const book = await this.bookService.findOne(id, userId);
     return { message: 'Book fetched successfully', data: book };

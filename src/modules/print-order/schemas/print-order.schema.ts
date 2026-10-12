@@ -21,6 +21,12 @@ export class PrintOrder {
   @Prop({ required: true })
   totalAmount: number; // quantity * pricePerCopy (+ shipping, if added later)
 
+  @Prop({ index: true })
+  stripeSessionId?: string;
+
+  @Prop()
+  paidAt?: Date;
+
   @Prop({
     type: {
       line1: String,
