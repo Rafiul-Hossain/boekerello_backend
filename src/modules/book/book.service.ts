@@ -48,7 +48,7 @@ export class BookService {
       throw new BadRequestException('Email and confirm email do not match');
     }
 
-    // Resolve or create the user (find-or-create-then-login)
+    // Find-or-create the user, then log them in
     const { user, accessToken, refreshToken } = await this.resolveUser(dto.user);
     const ownerId = user._id.toString();
 
@@ -101,27 +101,8 @@ export class BookService {
       foreword: dto.foreword,
       voiceRecordingUrl,
       voiceRecordingPublicId,
-      status: BookStatus.SUBMITTED,
+      status: BookStatus.PENDING_PAYMENT,
     });
-
-    book.status = BookStatus.GENERATING;
-    await book.save();
-
-    try {
-      const generated = await this.callAiGeneration(book);
-
-      book.pages = generated.pages ?? [];
-      book.coverImageUrl = generated.coverImageUrl;
-      book.pdfUrl = generated.pdfUrl;
-      book.status = BookStatus.COMPLETED;
-      book.generationAmount = PRICING.BOOK_GENERATION_AMOUNT;
-      book.generationError = undefined;
-    } catch (err: any) {
-      book.status = BookStatus.FAILED;
-      book.generationError = err.message ?? 'AI generation failed';
-    }
-
-    await book.save();
 
     return {
       book,
@@ -136,11 +117,46 @@ export class BookService {
     };
   }
 
+  /** Called by the Stripe webhook. Atomic, so a duplicate webhook delivery returns null. */
+  async confirmPayment(bookId: string, sessionId: string) {
+    return this.bookModel.findOneAndUpdate(
+      { _id: bookId, status: BookStatus.PENDING_PAYMENT },
+      {
+        $set: {
+          status: BookStatus.GENERATING,
+          paidAt: new Date(),
+          stripeSessionId: sessionId,
+          generationAmount: PRICING.BOOK_GENERATION_AMOUNT,
+        },
+      },
+      { new: true },
+    );
+  }
+
+  /** The AI call. Runs after payment is confirmed (started by the webhook). */
+  async generate(book: BookDocument) {
+    try {
+      const generated = await this.callAiGeneration(book);
+
+      book.pages = generated.pages ?? [];
+      book.coverImageUrl = generated.coverImageUrl;
+      book.pdfUrl = generated.pdfUrl;
+      book.status = BookStatus.COMPLETED;
+      book.generationError = undefined;
+    } catch (err: any) {
+      book.status = BookStatus.FAILED;
+      const aiError = err.response?.data ? JSON.stringify(err.response.data) : undefined;
+      book.generationError = aiError ?? err.message ?? 'AI generation failed';
+    }
+
+    await book.save();
+  }
+
   /**
    * Find-or-create-then-login:
-   * - Email doesn't exist → create new account
-   * - Email exists → verify password → log in
-   * - Email exists, wrong password → reject
+   * - Email doesn't exist: create a new account
+   * - Email exists + correct password: log in
+   * - Email exists + wrong password: reject
    */
   private async resolveUser(details: BookUserDetailsDto) {
     let user = await this.userModel.findOne({ email: details.email }).select('+password');
@@ -177,8 +193,7 @@ export class BookService {
   }
 
   /**
-   * ⚠️ ASSUMPTION — response shape { pages, coverImageUrl, pdfUrl } is a
-   * best guess pending AI team's actual response contract.
+   * Sends multipart/form-data with `data` JSON string to the AI story endpoint.
    */
   private async callAiGeneration(book: BookDocument): Promise<{
     pages?: { pageNumber: number; text: string; imageUrl?: string }[];
@@ -190,9 +205,51 @@ export class BookService {
       throw new Error('AI_BOOK_GENERATION_URL not configured');
     }
 
-    const response = await axios.post(url, book, {
+    const owner = await this.userModel.findById(book.owner);
+    const storyPayload = {
+      ageCategory: book.ageCategory,
+      theme: book.theme,
+      subject: book.subject,
+      specialMessage: book.specialMessage ?? null,
+      illustrationStyle: book.illustrationStyle,
+      font: book.font,
+      language: book.language,
+      regionalVariant: book.regionalVariant ?? '',
+      characters: book.characters.map((c) =>
+        c.type === CharacterType.PERSON
+          ? {
+              type: 'PERSON',
+              name: c.name,
+              gender: c.gender,
+              age: c.age,
+              hobbies: c.hobbies ?? null,
+              favoriteFood: c.favoriteFood ?? null,
+            }
+          : {
+              type: 'ANIMAL',
+              animalName: c.animalName,
+              animalSpecies: c.animalSpecies,
+            },
+      ),
+      specialEvent: book.specialEvent ?? null,
+      creatorName: book.creatorName ?? null,
+      foreword: book.foreword ?? null,
+      user: {
+        name: owner?.name ?? book.creatorName,
+        country: owner?.country || 'United Kingdom',
+        email: owner?.email ?? 'user@example.com',
+        confirmEmail: owner?.email ?? 'user@example.com',
+        password: 'placeholder123',
+      },
+    };
+
+    const FormData = require('form-data');
+    const form = new FormData();
+    form.append('data', JSON.stringify(storyPayload));
+
+    const response = await axios.post(url, form, {
       headers: {
-        'Content-Type': 'application/json',
+        ...form.getHeaders(),
         ...(this.configService.get<string>('ai.apiKey')
           ? { Authorization: `Bearer ${this.configService.get<string>('ai.apiKey')}` }
           : {}),
@@ -200,17 +257,17 @@ export class BookService {
       timeout: 120_000,
     });
 
-    return response.data;
+    return response.data?.data ?? response.data;
   }
 
   async findOne(id: string, ownerId: string) {
-    const book = await this.bookModel.findOne({ _id: id, owner: ownerId });
+    const book = await this.bookModel.findOne({ _id: id, owner: String(ownerId) });
     if (!book) throw new BadRequestException('Book not found');
     return book;
   }
 
   async findAllForUser(userId: string, role: RoleType) {
-    const filter = role === RoleType.ADMIN ? {} : { owner: userId };
+    const filter = role === RoleType.ADMIN ? {} : { owner: String(userId) };
     return this.bookModel.find(filter).sort({ createdAt: -1 });
   }
 

@@ -1,0 +1,195 @@
+import { Injectable, BadRequestException, Logger } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { ConfigService } from '@nestjs/config';
+import { Model } from 'mongoose';
+import Stripe from 'stripe';
+import { Book, BookDocument } from '../book/schemas/book.schema';
+import { PrintOrder, PrintOrderDocument } from '../print-order/schemas/print-order.schema';
+import { User, UserDocument } from '../auth/schemas/user.schema';
+import { BookService } from '../book/book.service';
+import { CartService } from '../cart/cart.service';
+import { BookStatus } from '../../common/enums/book.enum';
+import { PrintOrderStatus } from '../../common/enums/print-order.enum';
+import { PRICING } from '../../common/constants/pricing.constant';
+import { CreatePrintCheckoutDto } from './dto/create-print-checkout.dto';
+
+const PAYMENT_TYPE = { GENERATION: 'GENERATION', PRINT: 'PRINT' } as const;
+
+@Injectable()
+export class PaymentsService {
+  private readonly stripe: Stripe;
+  private readonly logger = new Logger(PaymentsService.name);
+
+  constructor(
+    @InjectModel(Book.name) private readonly bookModel: Model<BookDocument>,
+    @InjectModel(PrintOrder.name) private readonly printOrderModel: Model<PrintOrderDocument>,
+    @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
+    private readonly bookService: BookService,
+    private readonly cartService: CartService,
+    private readonly configService: ConfigService,
+  ) {
+    this.stripe = new Stripe(this.configService.get<string>('STRIPE_SECRET_KEY')!);
+  }
+
+  private toCents(amount: number) {
+    return Math.round(amount * 100);
+  }
+
+  private get frontendUrl() {
+    return this.configService.get<string>('app.frontendUrl');
+  }
+
+  private async getEmail(userId: string) {
+    const user = await this.userModel.findById(userId).select('email');
+    return user?.email;
+  }
+
+  // ---------- Generation (€8.99) ----------
+
+  async createGenerationCheckout(userId: string, bookId: string) {
+    const book = await this.bookModel.findOne({ _id: bookId, owner: userId });
+    if (!book) throw new BadRequestException('Book not found');
+    if (book.status !== BookStatus.PENDING_PAYMENT) {
+      throw new BadRequestException('This book is not awaiting payment');
+    }
+
+    const session = await this.stripe.checkout.sessions.create({
+      mode: 'payment',
+      customer_email: await this.getEmail(userId),
+      line_items: [
+        {
+          quantity: 1,
+          price_data: {
+            currency: PRICING.CURRENCY,
+            unit_amount: this.toCents(PRICING.BOOK_GENERATION_AMOUNT),
+            product_data: { name: 'Personalized storybook generation' },
+          },
+        },
+      ],
+      client_reference_id: userId,
+      metadata: { type: PAYMENT_TYPE.GENERATION, bookId, userId },
+      success_url: `${this.frontendUrl}/payment/success?session_id={CHECKOUT_SESSION_ID}&book_id=${bookId}`,
+      cancel_url: `${this.frontendUrl}/payment/cancel`,
+    });
+
+    book.stripeSessionId = session.id;
+    await book.save();
+
+    return { checkoutUrl: session.url, sessionId: session.id };
+  }
+
+  // ---------- Hardcopy (€34.60 x quantity) ----------
+
+  async createPrintCheckout(userId: string, dto: CreatePrintCheckoutDto) {
+    const cart = await this.cartService.getCart(userId);
+    if (!cart.items.length) throw new BadRequestException('Your cart is empty');
+    if (cart.items.some((item) => !item.book)) {
+      throw new BadRequestException('A book in your cart is no longer available');
+    }
+
+    // Remove this user's abandoned unpaid orders so repeated checkout clicks don't pile up duplicates
+    await this.printOrderModel.deleteMany({
+      user: userId,
+      status: PrintOrderStatus.PAYMENT_PENDING,
+    });
+
+    const orders = await this.printOrderModel.insertMany(
+      cart.items.map((item) => ({
+        user: userId,
+        book: item.book._id,
+        quantity: item.quantity,
+        pricePerCopy: item.pricePerCopy,
+        totalAmount: item.subtotal,
+        shippingAddress: dto.shippingAddress,
+        status: PrintOrderStatus.PAYMENT_PENDING,
+      })),
+    );
+    const orderIds = orders.map((o) => o._id);
+
+    try {
+      const session = await this.stripe.checkout.sessions.create({
+        mode: 'payment',
+        customer_email: await this.getEmail(userId),
+        line_items: cart.items.map((item) => ({
+          quantity: item.quantity,
+          price_data: {
+            currency: PRICING.CURRENCY,
+            unit_amount: this.toCents(item.pricePerCopy),
+            product_data: { name: 'Personalized hardcopy storybook' },
+          },
+        })),
+        client_reference_id: userId,
+        metadata: { type: PAYMENT_TYPE.PRINT, userId },
+        success_url: `${this.frontendUrl}/payment/success?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${this.frontendUrl}/payment/cancel`,
+      });
+
+      await this.printOrderModel.updateMany(
+        { _id: { $in: orderIds } },
+        { $set: { stripeSessionId: session.id } },
+      );
+
+      return { checkoutUrl: session.url, sessionId: session.id };
+    } catch (err) {
+      await this.printOrderModel.deleteMany({ _id: { $in: orderIds } });
+      throw err;
+    }
+  }
+
+  // ---------- Webhook (one URL for both payment types) ----------
+
+  async handleWebhook(rawBody: Buffer, signature: string) {
+    const secret = this.configService.get<string>('STRIPE_WEBHOOK_SECRET')!;
+
+    let event: Stripe.Event;
+    try {
+      event = this.stripe.webhooks.constructEvent(rawBody, signature, secret);
+    } catch {
+      throw new BadRequestException('Invalid Stripe signature');
+    }
+
+    if (
+      event.type === 'checkout.session.completed' ||
+      event.type === 'checkout.session.async_payment_succeeded'
+    ) {
+      const session = event.data.object as Stripe.Checkout.Session;
+      if (session.payment_status === 'paid') {
+        await this.fulfil(session);
+      }
+    }
+  }
+
+  private async fulfil(session: Stripe.Checkout.Session) {
+    const type = session.metadata?.type;
+    if (type === PAYMENT_TYPE.GENERATION) return this.fulfilGeneration(session);
+    if (type === PAYMENT_TYPE.PRINT) return this.fulfilPrint(session);
+  }
+
+  private async fulfilGeneration(session: Stripe.Checkout.Session) {
+    const bookId = session.metadata?.bookId;
+    if (!bookId) return;
+
+    // Atomic: only the first delivery of this event gets a book back
+    const book = await this.bookService.confirmPayment(bookId, session.id);
+    if (!book) return;
+
+    // Not awaited on purpose: Stripe gets its 200 now, the AI call runs in the background
+    this.bookService.generate(book).catch((err) =>
+      this.logger.error(`Generation crashed for book ${bookId}: ${err.message}`),
+    );
+  }
+
+  private async fulfilPrint(session: Stripe.Checkout.Session) {
+    const userId = session.metadata?.userId;
+
+    const result = await this.printOrderModel.updateMany(
+      { stripeSessionId: session.id, status: PrintOrderStatus.PAYMENT_PENDING },
+      { $set: { status: PrintOrderStatus.PRINTING, paidAt: new Date() } },
+    );
+
+    // modifiedCount 0 means this event was already processed
+    if (result.modifiedCount > 0 && userId) {
+      await this.cartService.clearCart(userId);
+    }
+  }
+}

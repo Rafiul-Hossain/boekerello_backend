@@ -1,18 +1,20 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { BookController } from './book.controller';
 import { BookService } from './book.service';
 import { Book, BookSchema } from './schemas/book.schema';
 import { CloudinaryModule } from '../../infrastructure/cloudinary/cloudinary.module';
-import { User, UserSchema } from '../auth/schemas/user.schema'; // NEW
+import { User, UserSchema } from '../auth/schemas/user.schema';
+import { PaymentsModule } from '../payments/payments.module';
 
 @Module({
   imports: [
     MongooseModule.forFeature([
       { name: Book.name, schema: BookSchema },
-      { name: User.name, schema: UserSchema }, // NEW — placed here, same array
+      { name: User.name, schema: UserSchema },
     ]),
     CloudinaryModule,
+    forwardRef(() => PaymentsModule),
   ],
   controllers: [BookController],
   providers: [BookService],
