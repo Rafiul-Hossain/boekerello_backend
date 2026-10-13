@@ -19,6 +19,12 @@ import { THEME_SUBJECT_MAP } from '../../common/enums/theme-subject.map';
 import { PRICING } from '../../common/constants/pricing.constant';
 import { User, UserDocument } from '../auth/schemas/user.schema';
 
+interface AiBookResult {
+  title?: string;
+  pages: { pageNumber: number; text: string; imageUrl?: string }[];
+  coverImageUrl?: string;
+}
+
 @Injectable()
 export class BookService {
   constructor(
@@ -138,11 +144,10 @@ export class BookService {
     try {
       const generated = await this.callAiGeneration(book);
 
-      book.pages = generated.pages ?? [];
+      book.title = generated.title;
+      book.pages = generated.pages;
       book.coverImageUrl = generated.coverImageUrl;
-      book.pdfUrl = generated.pdfUrl;
       book.status = BookStatus.COMPLETED;
-      book.generationAmount = PRICING.BOOK_GENERATION_AMOUNT;
       book.generationError = undefined;
     } catch (err: any) {
       book.status = BookStatus.FAILED;
@@ -194,13 +199,10 @@ export class BookService {
   }
 
   /**
-   * Sends multipart/form-data with `data` JSON string to the AI story endpoint.
+   * Sends multipart/form-data to the AI story endpoint:
+   * `data` (JSON string), `images` (character photos), `audio` (optional narration).
    */
-  private async callAiGeneration(book: BookDocument): Promise<{
-    pages?: { pageNumber: number; text: string; imageUrl?: string }[];
-    coverImageUrl?: string;
-    pdfUrl?: string;
-  }> {
+  private async callAiGeneration(book: BookDocument): Promise<AiBookResult> {
     const url = this.configService.get<string>('ai.bookGenerationUrl');
     if (!url) {
       throw new Error('AI_BOOK_GENERATION_URL not configured');
@@ -208,6 +210,7 @@ export class BookService {
 
     const owner = await this.userModel.findById(book.owner);
     const storyPayload = {
+      bookId: book._id.toString(),
       ageCategory: book.ageCategory,
       theme: book.theme,
       subject: book.subject,
@@ -248,6 +251,31 @@ export class BookService {
     const form = new FormData();
     form.append('data', JSON.stringify(storyPayload));
 
+    // Character photos, in the same order as the characters array
+    for (let i = 0; i < book.characters.length; i++) {
+      const photoUrl = book.characters[i].photoUrl;
+      if (!photoUrl) continue;
+
+      const img = await axios.get(photoUrl, { responseType: 'arraybuffer' });
+            const contentType = String(img.headers['content-type'] ?? 'image/jpeg');
+      const ext = contentType.split('/')[1]?.split(';')[0] || 'jpg';
+      form.append('images', Buffer.from(img.data), {
+        filename: `character-${i + 1}.${ext}`,
+        contentType,
+      });
+    }
+
+    // Optional story narration
+    if (book.voiceRecordingUrl) {
+      const audio = await axios.get(book.voiceRecordingUrl, { responseType: 'arraybuffer' });
+          const contentType = String(audio.headers['content-type'] ?? 'audio/mpeg');
+      const ext = contentType.split('/')[1]?.split(';')[0] || 'mp3';
+      form.append('audio', Buffer.from(audio.data), {
+        filename: `story-audio.${ext}`,
+        contentType,
+      });
+    }
+
     const response = await axios.post(url, form, {
       headers: {
         ...form.getHeaders(),
@@ -255,10 +283,41 @@ export class BookService {
           ? { Authorization: `Bearer ${this.configService.get<string>('ai.apiKey')}` }
           : {}),
       },
-      timeout: 120_000,
+      timeout: 20 * 60_000, // their illustrations take about 2 minutes per page
     });
 
-    return response.data?.data ?? response.data;
+    return this.mapAiResponse(response.data?.data ?? response.data);
+  }
+
+  /** Turns the AI team's response into what our Book schema stores. */
+  private mapAiResponse(raw: any): AiBookResult {
+    if (raw?.approved === false || raw?.moderation?.approved === false) {
+      const reasons = raw?.moderation?.reasons?.join('; ') || 'no reason given';
+      throw new Error(`AI moderation rejected the story: ${reasons}`);
+    }
+
+    const textPages: any[] = raw?.pages?.pages ?? [];
+    const images: any[] = raw?.images ?? [];
+
+    if (!textPages.length) {
+      throw new Error('AI response contained no pages');
+    }
+
+    const pages = textPages
+      .map((p) => {
+        const image = images.find(
+          (i) => i.pageNumber === p.pageNumber && i.status === 'completed',
+        );
+        return { pageNumber: p.pageNumber, text: p.text, imageUrl: image?.imageUrl };
+      })
+      .sort((a, b) => a.pageNumber - b.pageNumber);
+
+    return {
+      title: raw.pages?.title ?? raw.storyPlan?.title,
+      pages,
+      // ASSUMPTION: the AI response has no cover image, so page 1's illustration stands in as the cover
+      coverImageUrl: pages[0]?.imageUrl,
+    };
   }
 
   async findOne(id: string, ownerId: string) {

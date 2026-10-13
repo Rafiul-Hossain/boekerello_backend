@@ -80,6 +80,9 @@ export class Book {
   @Prop()
   coverImageUrl?: string;
 
+  @Prop({ trim: true })
+  title?: string;
+
   @Prop()
   pdfUrl?: string;
 
