@@ -2,6 +2,7 @@ import {
   Injectable,
   BadRequestException,
   UnprocessableEntityException,
+  Logger,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -27,6 +28,8 @@ interface AiBookResult {
 
 @Injectable()
 export class BookService {
+  private readonly logger = new Logger(BookService.name);
+
   constructor(
     @InjectModel(Book.name) private readonly bookModel: Model<BookDocument>,
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
@@ -40,6 +43,7 @@ export class BookService {
       characterPhotos?: Express.Multer.File[];
       voiceRecording?: Express.Multer.File[];
     },
+    currentUser?: UserDocument,
   ) {
     const dto = await this.validateDto(rawData);
     this.assertCharacterFieldsMatchType(dto);
@@ -50,12 +54,34 @@ export class BookService {
       );
     }
 
-    if (dto.user.email !== dto.user.confirmEmail) {
-      throw new BadRequestException('Email and confirm email do not match');
+    let user: UserDocument;
+    let accessToken: string;
+    let refreshToken: string;
+
+    if (currentUser) {
+      user = currentUser;
+      const tokens = this.generateTokens(user);
+      accessToken = tokens.accessToken;
+      refreshToken = tokens.refreshToken;
+      user.refreshToken = refreshToken;
+      await user.save({ validateBeforeSave: false });
+    } else {
+      if (!dto.user) {
+        throw new BadRequestException(
+          'User registration details are required for new/guest users.',
+        );
+      }
+
+      if (dto.user.email !== dto.user.confirmEmail) {
+        throw new BadRequestException('Email and confirm email do not match');
+      }
+
+      const resolved = await this.resolveUser(dto.user);
+      user = resolved.user;
+      accessToken = resolved.accessToken;
+      refreshToken = resolved.refreshToken;
     }
 
-    // Find-or-create the user, then log them in
-    const { user, accessToken, refreshToken } = await this.resolveUser(dto.user);
     const ownerId = user._id.toString();
 
     const photos = files.characterPhotos ?? [];
@@ -139,8 +165,9 @@ export class BookService {
     );
   }
 
-  /** The AI call. Runs after payment is confirmed (started by the webhook). */
+  /** The AI call. Runs after payment is confirmed (started by the webhook or retry endpoint). */
   async generate(book: BookDocument) {
+    this.logger.log(`[AI Generation] Starting generation process for book ID: ${book._id}`);
     try {
       const generated = await this.callAiGeneration(book);
 
@@ -149,13 +176,46 @@ export class BookService {
       book.coverImageUrl = generated.coverImageUrl;
       book.status = BookStatus.COMPLETED;
       book.generationError = undefined;
+      this.logger.log(`[AI Generation] Successfully completed and saved book ID: ${book._id}`);
     } catch (err: any) {
       book.status = BookStatus.FAILED;
       const aiError = err.response?.data ? JSON.stringify(err.response.data) : undefined;
-      book.generationError = aiError ?? err.message ?? 'AI generation failed';
+      const errorMsg = aiError ?? err.message ?? 'AI generation failed';
+      book.generationError = errorMsg;
+      this.logger.error(`[AI Generation] Failed for book ID: ${book._id}. Error: ${errorMsg}`);
     }
 
     await book.save();
+  }
+
+  /**
+   * Allows retrying AI generation for a paid book that is stuck in GENERATING or FAILED.
+   */
+  async retryGeneration(bookId: string, userId: string, role: RoleType) {
+    const filter = role === RoleType.ADMIN ? { _id: bookId } : { _id: bookId, owner: String(userId) };
+    const book = await this.bookModel.findOne(filter);
+    if (!book) throw new BadRequestException('Book not found');
+
+    if (book.status === BookStatus.PENDING_PAYMENT) {
+      throw new BadRequestException('Cannot generate: book payment has not been completed');
+    }
+
+    if (book.status === BookStatus.COMPLETED) {
+      throw new BadRequestException('Book is already generated successfully');
+    }
+
+    book.status = BookStatus.GENERATING;
+    book.generationError = undefined;
+    await book.save();
+
+    this.logger.log(`[AI Generation] Retry manually triggered for book ID: ${book._id} by user: ${userId}`);
+
+    // Fire AI call in background
+    this.generate(book).catch((err) =>
+      this.logger.error(`Generation crashed for book ${book._id}: ${err.message}`),
+    );
+
+    return book;
   }
 
   /**
@@ -183,6 +243,15 @@ export class BookService {
       });
     }
 
+    const { accessToken, refreshToken } = this.generateTokens(user);
+
+    user.refreshToken = refreshToken;
+    await user.save({ validateBeforeSave: false });
+
+    return { user, accessToken, refreshToken };
+  }
+
+  private generateTokens(user: UserDocument) {
     const payload = { _id: user._id.toString(), role: user.role };
     const accessSecret = this.configService.get<string>('auth.accessTokenSecret')!;
     const accessExpires = this.configService.get<string>('auth.accessTokenExpires', '7d');
@@ -192,10 +261,7 @@ export class BookService {
     const accessToken = jwt.sign(payload, accessSecret, { expiresIn: accessExpires as any });
     const refreshToken = jwt.sign(payload, refreshSecret, { expiresIn: refreshExpires as any });
 
-    user.refreshToken = refreshToken;
-    await user.save({ validateBeforeSave: false });
-
-    return { user, accessToken, refreshToken };
+    return { accessToken, refreshToken };
   }
 
   /**
@@ -207,75 +273,101 @@ export class BookService {
     if (!url) {
       throw new Error('AI_BOOK_GENERATION_URL not configured');
     }
+    this.logger.log(`[AI Generation] Target AI endpoint: ${url}`);
 
-    const owner = await this.userModel.findById(book.owner);
+    // Build storyIdea combining subject, specialMessage, foreword, and specialEvent
+    const storyIdeaParts = [
+      book.subject ? `Subject: ${book.subject}` : null,
+      book.specialMessage ? `Special message: ${book.specialMessage}` : null,
+      book.specialEvent ? `Special event: ${book.specialEvent}` : null,
+      book.foreword ? `Foreword: ${book.foreword}` : null,
+    ].filter(Boolean);
+    const storyIdea = storyIdeaParts.length ? storyIdeaParts.join('. ') : null;
+
+    const characters = book.characters.map((c, i) => {
+      const isPerson = c.type === CharacterType.PERSON;
+      const isAnimal = c.type === CharacterType.ANIMAL;
+
+      const name = isPerson
+        ? c.name || `Character ${i + 1}`
+        : isAnimal
+          ? c.animalName || `Animal ${i + 1}`
+          : c.objectName || `Object ${i + 1}`;
+
+      const traits: string[] = [];
+      if (isPerson) {
+        if (c.gender) traits.push(`Gender: ${c.gender}`);
+        if (c.hobbies) traits.push(`Hobbies: ${c.hobbies}`);
+        if (c.favoriteFood) traits.push(`Favorite food: ${c.favoriteFood}`);
+      } else if (isAnimal) {
+        if (c.animalSpecies) traits.push(`Species: ${c.animalSpecies}`);
+      }
+
+      const visualDescription = isAnimal
+        ? `A ${c.animalSpecies || 'pet'} named ${name}`
+        : isPerson
+          ? `A ${c.gender || 'child'} aged ${c.age ?? 'young'}`
+          : null;
+
+      return {
+        id: (c as any)._id?.toString() || `char-${i + 1}`,
+        name,
+        age: isPerson && typeof c.age === 'number' ? c.age : null,
+        traits,
+        referenceImageUrls: c.photoUrl ? [c.photoUrl] : [],
+        visualDescription,
+      };
+    });
+
+    // Complies strictly with the AI API's BookInput schema (additionalProperties: false)
     const storyPayload = {
       bookId: book._id.toString(),
-      ageCategory: book.ageCategory,
-      theme: book.theme,
-      subject: book.subject,
-      specialMessage: book.specialMessage ?? null,
-      illustrationStyle: book.illustrationStyle,
-      font: book.font,
+      ageGroup: book.ageCategory,
       language: book.language,
-      regionalVariant: book.regionalVariant ?? '',
-      characters: book.characters.map((c) =>
-        c.type === CharacterType.PERSON
-          ? {
-              type: 'PERSON',
-              name: c.name,
-              gender: c.gender,
-              age: c.age,
-              hobbies: c.hobbies ?? null,
-              favoriteFood: c.favoriteFood ?? null,
-            }
-          : {
-              type: 'ANIMAL',
-              animalName: c.animalName,
-              animalSpecies: c.animalSpecies,
-            },
-      ),
-      specialEvent: book.specialEvent ?? null,
-      creatorName: book.creatorName ?? null,
-      foreword: book.foreword ?? null,
-      user: {
-        name: owner?.name ?? book.creatorName,
-        country: owner?.country || 'United Kingdom',
-        email: owner?.email ?? 'user@example.com',
-        confirmEmail: owner?.email ?? 'user@example.com',
-        password: 'placeholder123',
-      },
+      theme: book.theme,
+      illustrationStyle: book.illustrationStyle,
+      storyInputType: book.voiceRecordingUrl ? 'voice' : 'text',
+      storyIdea,
+      voiceTranscript: null,
+      dedication: book.creatorName ? `Created with love by ${book.creatorName}` : null,
+      characters,
+      pageCount: null,
     };
 
     const FormData = require('form-data');
     const form = new FormData();
     form.append('data', JSON.stringify(storyPayload));
 
-    // Character photos, in the same order as the characters array
+    // Character photos, matching OpenAPI field 'characterPhotos'
     for (let i = 0; i < book.characters.length; i++) {
       const photoUrl = book.characters[i].photoUrl;
       if (!photoUrl) continue;
 
+      this.logger.log(
+        `[AI Generation] Fetching character image ${i + 1}/${book.characters.length} from Cloudinary: ${photoUrl}`,
+      );
       const img = await axios.get(photoUrl, { responseType: 'arraybuffer' });
-            const contentType = String(img.headers['content-type'] ?? 'image/jpeg');
+      const contentType = String(img.headers['content-type'] ?? 'image/jpeg');
       const ext = contentType.split('/')[1]?.split(';')[0] || 'jpg';
-      form.append('images', Buffer.from(img.data), {
+      form.append('characterPhotos', Buffer.from(img.data), {
         filename: `character-${i + 1}.${ext}`,
         contentType,
       });
     }
 
-    // Optional story narration
+    // Optional voice recording, matching OpenAPI field 'voiceRecording'
     if (book.voiceRecordingUrl) {
+      this.logger.log(`[AI Generation] Fetching voice recording from Cloudinary: ${book.voiceRecordingUrl}`);
       const audio = await axios.get(book.voiceRecordingUrl, { responseType: 'arraybuffer' });
-          const contentType = String(audio.headers['content-type'] ?? 'audio/mpeg');
+      const contentType = String(audio.headers['content-type'] ?? 'audio/mpeg');
       const ext = contentType.split('/')[1]?.split(';')[0] || 'mp3';
-      form.append('audio', Buffer.from(audio.data), {
+      form.append('voiceRecording', Buffer.from(audio.data), {
         filename: `story-audio.${ext}`,
         contentType,
       });
     }
 
+    this.logger.log(`[AI Generation] Sending POST request with payload and images to AI team API (${url})...`);
     const response = await axios.post(url, form, {
       headers: {
         ...form.getHeaders(),
@@ -286,6 +378,7 @@ export class BookService {
       timeout: 20 * 60_000, // their illustrations take about 2 minutes per page
     });
 
+    this.logger.log(`[AI Generation] Received response from AI API. Status: ${response.status}`);
     return this.mapAiResponse(response.data?.data ?? response.data);
   }
 

@@ -27,10 +27,27 @@ export class JwtAuthGuard implements CanActivate {
       context.getHandler(),
       context.getClass(),
     ]);
-    if (isPublic) return true;
 
     const request = context.switchToHttp().getRequest();
     const token = this.extractToken(request);
+
+    if (isPublic) {
+      if (token) {
+        try {
+          const decoded = this.jwtService.verify(token, {
+            secret: this.configService.get<string>('auth.accessTokenSecret'),
+          });
+
+          const user = await this.userModel.findById(decoded._id).select(USER_SELECT_FIELDS);
+          if (user) {
+            request.user = user;
+          }
+        } catch {
+          // Public route: ignore invalid/expired token and proceed as guest
+        }
+      }
+      return true;
+    }
     if (!token) throw new UnauthorizedException('No token provided');
 
     try {
