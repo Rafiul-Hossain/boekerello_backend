@@ -137,7 +137,8 @@ export class CreateBookDto {
   @IsString()
   foreword?: string;
 
+  @IsOptional()
   @ValidateNested()
   @Type(() => BookUserDetailsDto)
-  user: BookUserDetailsDto; // NEW
+  user?: BookUserDetailsDto;
 }

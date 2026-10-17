@@ -22,7 +22,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { createDiskStorage, FILE_SIZE_LIMITS } from '../../common/utils/multer.util';
 import { RoleType } from '../../common/enums/role.enum';
-
+import type { UserDocument } from '../auth/schemas/user.schema';
 
 @ApiTags('Books')
 @Controller('books')
@@ -35,9 +35,10 @@ export class BookController {
   ) {}
 
   @Post()
-  @Public() // account is created/logged-in INSIDE this request, so no token is needed to call it
+  @Public() // guest users can register; logged-in users can omit 'user' and pass Bearer token
+  @ApiBearerAuth('access-token')
   @ApiOperation({
-    summary: 'Save the book + register/login the user, then return the Stripe checkout URL',
+    summary: 'Save the book + register/login user (or use logged-in account), then return Stripe checkout URL',
   })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
@@ -106,8 +107,9 @@ export class BookController {
       characterPhotos?: Express.Multer.File[];
       voiceRecording?: Express.Multer.File[];
     },
+    @CurrentUser() currentUser?: UserDocument,
   ) {
-    const result = await this.bookService.create(data, files);
+    const result = await this.bookService.create(data, files, currentUser);
 
     // The book is already saved. If Stripe fails, keep it and return checkout: null,
     // so the client can retry via POST /payments/generation/checkout.
@@ -141,5 +143,19 @@ export class BookController {
   async findOne(@CurrentUser('_id') userId: string, @Param('id') id: string) {
     const book = await this.bookService.findOne(id, userId);
     return { message: 'Book fetched successfully', data: book };
+  }
+
+  @Post(':id/retry')
+  @ApiBearerAuth('access-token')
+  @ApiOperation({ summary: 'Retry AI generation for a paid book that failed or got stuck' })
+  async retry(
+    @CurrentUser() user: { _id: string; role: RoleType },
+    @Param('id') id: string,
+  ) {
+    const book = await this.bookService.retryGeneration(id, user._id, user.role);
+    return {
+      message: 'Book generation restarted successfully. You can poll GET /books/:id to check status.',
+      data: book,
+    };
   }
 }
