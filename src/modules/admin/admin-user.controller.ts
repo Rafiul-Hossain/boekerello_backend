@@ -19,16 +19,24 @@ export class AdminUserController {
     @Query('page') page?: number,
     @Query('limit') limit?: number,
   ) {
-    const data = await this.adminUserService.findAll(
-      search,
-      page ? Number(page) : 1,
-      limit ? Number(limit) : 9,
-    );
-    return { message: 'Users fetched successfully', ...data };
+    const pageNum = page ? Number(page) : 1;
+    const limitNum = limit ? Number(limit) : 9;
+    const data = await this.adminUserService.findAll(search, pageNum, limitNum);
+    return {
+      message: 'Users fetched successfully',
+      meta: data.meta,
+      data: {
+        rows: data.rows,
+        meta: data.meta,
+        paginationInfo: data.meta,
+      },
+    };
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Single user detail — cards + books + order history' })
+  @ApiOperation({
+    summary: 'Single user detail — cards + books + order history',
+  })
   async findOne(@Param('id') id: string) {
     const data = await this.adminUserService.findOne(id);
     return { message: 'User details fetched successfully', data };
@@ -36,7 +44,10 @@ export class AdminUserController {
 
   @Patch(':id/status')
   @ApiOperation({ summary: 'Activate or suspend a user' })
-  async updateStatus(@Param('id') id: string, @Body() dto: UpdateUserStatusDto) {
+  async updateStatus(
+    @Param('id') id: string,
+    @Body() dto: UpdateUserStatusDto,
+  ) {
     const data = await this.adminUserService.updateStatus(id, dto.status);
     return { message: 'User status updated successfully', data };
   }

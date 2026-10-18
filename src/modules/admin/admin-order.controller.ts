@@ -28,17 +28,29 @@ export class AdminOrderController {
     @Query('page') page?: number,
     @Query('limit') limit?: number,
   ) {
+    const pageNum = page ? Number(page) : 1;
+    const limitNum = limit ? Number(limit) : 9;
     const data = await this.adminOrderService.findAll(
       status,
       search,
-      page ? Number(page) : 1,
-      limit ? Number(limit) : 9,
+      pageNum,
+      limitNum,
     );
-    return { message: 'Orders fetched successfully', ...data };
+    return {
+      message: 'Orders fetched successfully',
+      meta: data.meta,
+      data: {
+        rows: data.rows,
+        meta: data.meta,
+        paginationInfo: data.meta,
+      },
+    };
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Single order detail — tracking + customer + book preview' })
+  @ApiOperation({
+    summary: 'Single order detail — tracking + customer + book preview',
+  })
   async findOne(@Param('id') id: string) {
     const data = await this.adminOrderService.findOne(id);
     return { message: 'Order details fetched successfully', data };
@@ -46,7 +58,10 @@ export class AdminOrderController {
 
   @Patch(':id/status')
   @ApiOperation({ summary: 'Update order status (tracking step)' })
-  async updateStatus(@Param('id') id: string, @Body() dto: UpdateOrderStatusDto) {
+  async updateStatus(
+    @Param('id') id: string,
+    @Body() dto: UpdateOrderStatusDto,
+  ) {
     const data = await this.adminOrderService.updateStatus(id, dto.status);
     return { message: 'Order status updated successfully', data };
   }

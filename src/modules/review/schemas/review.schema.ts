@@ -24,7 +24,12 @@ export class Review {
   @Prop()
   photoPublicId?: string;
 
-  @Prop({ type: String, enum: ReviewStatus, default: ReviewStatus.PENDING, index: true })
+  @Prop({
+    type: String,
+    enum: ReviewStatus,
+    default: ReviewStatus.PENDING,
+    index: true,
+  })
   status: ReviewStatus;
 }
 

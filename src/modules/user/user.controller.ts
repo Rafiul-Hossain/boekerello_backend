@@ -24,12 +24,17 @@ import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RoleType } from '../../common/enums/role.enum';
-import { GetUsersQueryDto, UpdateUserDto, AdminUpdateUserDto } from './dto/user.dto';
+import {
+  GetUsersQueryDto,
+  UpdateUserDto,
+  AdminUpdateUserDto,
+} from './dto/user.dto';
 
 // ─── Multer Storage Config ───────────
 const multerStorage = diskStorage({
   destination: (req, file, cb) => {
-    const folder = file.mimetype === 'application/pdf' ? 'uploads/files' : 'uploads/images';
+    const folder =
+      file.mimetype === 'application/pdf' ? 'uploads/files' : 'uploads/images';
     fs.mkdirSync(folder, { recursive: true });
     cb(null, folder);
   },
@@ -207,10 +212,7 @@ export class UserController {
   @Put(':id')
   @UseGuards(RolesGuard)
   @Roles(RoleType.ADMIN)
-  adminUpdateUser(
-    @Param('id') id: string,
-    @Body() dto: AdminUpdateUserDto,
-  ) {
+  adminUpdateUser(@Param('id') id: string, @Body() dto: AdminUpdateUserDto) {
     return this.userService.adminUpdateUser(id, dto);
   }
 

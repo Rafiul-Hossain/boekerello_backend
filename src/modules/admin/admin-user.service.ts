@@ -3,9 +3,13 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { User } from '../auth/schemas/user.schema';
 import { Book, BookDocument } from '../book/schemas/book.schema';
-import { PrintOrder, PrintOrderDocument } from '../print-order/schemas/print-order.schema';
+import {
+  PrintOrder,
+  PrintOrderDocument,
+} from '../print-order/schemas/print-order.schema';
 import { BookStatus } from '../../common/enums/book.enum';
 import { UserStatus } from '../../common/enums/user-status.enum';
+import { PrintOrderStatus } from '../../common/enums/print-order.enum';
 import { createPaginationInfo } from '../../common/utils/pagination.util'; // reuse your existing util
 
 @Injectable()
@@ -13,7 +17,8 @@ export class AdminUserService {
   constructor(
     @InjectModel(User.name) private readonly userModel: Model<any>,
     @InjectModel(Book.name) private readonly bookModel: Model<BookDocument>,
-    @InjectModel(PrintOrder.name) private readonly printOrderModel: Model<PrintOrderDocument>,
+    @InjectModel(PrintOrder.name)
+    private readonly printOrderModel: Model<PrintOrderDocument>,
   ) {}
 
   /** Table API — search + pagination */
@@ -44,12 +49,21 @@ export class AdminUserService {
         { $group: { _id: '$owner', count: { $sum: 1 } } },
       ]),
       this.printOrderModel.aggregate([
-        { $match: { user: { $in: userIds } } },
+        {
+          $match: {
+            user: { $in: userIds },
+            status: { $ne: PrintOrderStatus.PAYMENT_PENDING },
+          },
+        },
         { $group: { _id: '$user', count: { $sum: '$quantity' } } },
       ]),
     ]);
-    const genMap = new Map(generatedCounts.map((g) => [String(g._id), g.count]));
-    const printMap = new Map(printedCounts.map((p) => [String(p._id), p.count]));
+    const genMap = new Map(
+      generatedCounts.map((g) => [String(g._id), g.count]),
+    );
+    const printMap = new Map(
+      printedCounts.map((p) => [String(p._id), p.count]),
+    );
 
     const rows = users.map((u) => ({
       _id: u._id,
@@ -60,12 +74,14 @@ export class AdminUserService {
       booksPrinted: printMap.get(String(u._id)) ?? 0,
     }));
 
-    return { rows, meta: createPaginationInfo(total, page, limit) };
+    return { rows, meta: createPaginationInfo(page, limit, total) };
   }
 
   /** Detail API — cards + generated books gallery + order history */
   async findOne(userId: string) {
-    const user = await this.userModel.findById(userId).select('name email createdAt status');
+    const user = await this.userModel
+      .findById(userId)
+      .select('name email createdAt status');
     if (!user) throw new BadRequestException('User not found');
 
     const [books, orders, printOrderCount] = await Promise.all([
@@ -73,10 +89,16 @@ export class AdminUserService {
         .find({ owner: userId, status: BookStatus.COMPLETED })
         .select('coverImageUrl theme createdAt'),
       this.printOrderModel
-        .find({ user: userId })
+        .find({
+          user: userId,
+          status: { $ne: PrintOrderStatus.PAYMENT_PENDING },
+        })
         .populate('book', 'theme')
         .sort({ createdAt: -1 }),
-      this.printOrderModel.countDocuments({ user: userId }),
+      this.printOrderModel.countDocuments({
+        user: userId,
+        status: { $ne: PrintOrderStatus.PAYMENT_PENDING },
+      }),
     ]);
 
     return {
@@ -89,7 +111,11 @@ export class AdminUserService {
   }
 
   async updateStatus(userId: string, status: UserStatus) {
-    const user = await this.userModel.findByIdAndUpdate(userId, { status }, { new: true });
+    const user = await this.userModel.findByIdAndUpdate(
+      userId,
+      { status },
+      { new: true },
+    );
     if (!user) throw new BadRequestException('User not found');
     return user;
   }

@@ -3,41 +3,59 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { User } from '../auth/schemas/user.schema';
 import { Book, BookDocument } from '../book/schemas/book.schema';
-import { PrintOrder, PrintOrderDocument } from '../print-order/schemas/print-order.schema';
+import {
+  PrintOrder,
+  PrintOrderDocument,
+} from '../print-order/schemas/print-order.schema';
 import { BookStatus } from '../../common/enums/book.enum';
+import { PrintOrderStatus } from '../../common/enums/print-order.enum';
 
 @Injectable()
 export class AdminDashboardService {
   constructor(
     @InjectModel(User.name) private readonly userModel: Model<any>,
     @InjectModel(Book.name) private readonly bookModel: Model<BookDocument>,
-    @InjectModel(PrintOrder.name) private readonly printOrderModel: Model<PrintOrderDocument>,
+    @InjectModel(PrintOrder.name)
+    private readonly printOrderModel: Model<PrintOrderDocument>,
   ) {}
 
   /** Single API for all 6 dashboard cards */
   async getCards() {
-    const [totalUsers, totalBooksGenerated, totalPrintOrders, revenueAgg, printAgg] =
-      await Promise.all([
-        this.userModel.countDocuments(),
-        this.bookModel.countDocuments({ status: BookStatus.COMPLETED }),
-        this.printOrderModel.countDocuments(),
-        this.bookModel.aggregate([
-          { $match: { status: BookStatus.COMPLETED, generationAmount: { $exists: true } } },
-          { $group: { _id: null, total: { $sum: '$generationAmount' } } },
-        ]),
-        this.printOrderModel.aggregate([
-          { $group: { _id: null, total: { $sum: '$totalAmount' } } },
-        ]),
-      ]);
+    const [
+      totalUsers,
+      totalBooksGenerated,
+      totalPrintOrders,
+      revenueAgg,
+      printAgg,
+    ] = await Promise.all([
+      this.userModel.countDocuments(),
+      this.bookModel.countDocuments({ status: BookStatus.COMPLETED }),
+      this.printOrderModel.countDocuments({
+        status: { $ne: PrintOrderStatus.PAYMENT_PENDING },
+      }),
+      this.bookModel.aggregate([
+        {
+          $match: {
+            status: BookStatus.COMPLETED,
+            generationAmount: { $exists: true },
+          },
+        },
+        { $group: { _id: null, total: { $sum: '$generationAmount' } } },
+      ]),
+      this.printOrderModel.aggregate([
+        { $match: { status: { $ne: PrintOrderStatus.PAYMENT_PENDING } } },
+        { $group: { _id: null, total: { $sum: '$totalAmount' } } },
+      ]),
+    ]);
 
-    const generationRevenue = revenueAgg[0]?.total ?? 0;
-    const printingRevenue = printAgg[0]?.total ?? 0;
+    const generationRevenue = Number((revenueAgg[0]?.total ?? 0).toFixed(2));
+    const printingRevenue = Number((printAgg[0]?.total ?? 0).toFixed(2));
 
     return {
       totalUsers,
       totalBooksGenerated,
       totalPrintOrders,
-      totalRevenue: generationRevenue + printingRevenue,
+      totalRevenue: Number((generationRevenue + printingRevenue).toFixed(2)),
       generationRevenue,
       printingRevenue,
     };
@@ -51,18 +69,35 @@ export class AdminDashboardService {
           $match: {
             status: BookStatus.COMPLETED,
             generationAmount: { $exists: true },
-            createdAt: { $gte: new Date(`${year}-01-01`), $lt: new Date(`${year + 1}-01-01`) },
+            createdAt: {
+              $gte: new Date(`${year}-01-01`),
+              $lt: new Date(`${year + 1}-01-01`),
+            },
           },
         },
-        { $group: { _id: { $month: '$createdAt' }, total: { $sum: '$generationAmount' } } },
+        {
+          $group: {
+            _id: { $month: '$createdAt' },
+            total: { $sum: '$generationAmount' },
+          },
+        },
       ]),
       this.printOrderModel.aggregate([
         {
           $match: {
-            createdAt: { $gte: new Date(`${year}-01-01`), $lt: new Date(`${year + 1}-01-01`) },
+            status: { $ne: PrintOrderStatus.PAYMENT_PENDING },
+            createdAt: {
+              $gte: new Date(`${year}-01-01`),
+              $lt: new Date(`${year + 1}-01-01`),
+            },
           },
         },
-        { $group: { _id: { $month: '$createdAt' }, total: { $sum: '$totalAmount' } } },
+        {
+          $group: {
+            _id: { $month: '$createdAt' },
+            total: { $sum: '$totalAmount' },
+          },
+        },
       ]),
     ]);
 
@@ -72,8 +107,8 @@ export class AdminDashboardService {
 
     return months.map((m) => ({
       month: m,
-      generationRevenue: genMap.get(m) ?? 0,
-      printingRevenue: printMap.get(m) ?? 0,
+      generationRevenue: Number((genMap.get(m) ?? 0).toFixed(2)),
+      printingRevenue: Number((printMap.get(m) ?? 0).toFixed(2)),
     }));
   }
 }

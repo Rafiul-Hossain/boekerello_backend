@@ -20,7 +20,13 @@ export type CartDocument = Cart & Document;
 
 @Schema({ timestamps: true })
 export class Cart {
-  @Prop({ type: Types.ObjectId, ref: 'User', required: true, unique: true, index: true })
+  @Prop({
+    type: Types.ObjectId,
+    ref: 'User',
+    required: true,
+    unique: true,
+    index: true,
+  })
   owner: Types.ObjectId; // one active cart per user
 
   @Prop({ type: [CartItemSchema], default: [] })

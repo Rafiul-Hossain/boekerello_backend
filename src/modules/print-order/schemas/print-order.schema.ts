@@ -47,7 +47,11 @@ export class PrintOrder {
     country: string;
   };
 
-  @Prop({ type: String, enum: PrintOrderStatus, default: PrintOrderStatus.PAYMENT_PENDING })
+  @Prop({
+    type: String,
+    enum: PrintOrderStatus,
+    default: PrintOrderStatus.PAYMENT_PENDING,
+  })
   status: PrintOrderStatus;
 }
 

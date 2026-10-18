@@ -20,14 +20,22 @@ import {
 @Injectable()
 export class ReviewService {
   constructor(
-    @InjectModel(Review.name) private readonly reviewModel: Model<ReviewDocument>,
+    @InjectModel(Review.name)
+    private readonly reviewModel: Model<ReviewDocument>,
     @InjectModel(Book.name) private readonly bookModel: Model<BookDocument>,
     private readonly cloudinaryService: CloudinaryService,
   ) {}
 
   // ─── Customer: submit a review ─────────────────────────
-  async create(userId: string, dto: CreateReviewDto, file?: Express.Multer.File) {
-    const book = await this.bookModel.findOne({ _id: dto.bookId, owner: String(userId) });
+  async create(
+    userId: string,
+    dto: CreateReviewDto,
+    file?: Express.Multer.File,
+  ) {
+    const book = await this.bookModel.findOne({
+      _id: dto.bookId,
+      owner: String(userId),
+    });
     if (!book) throw new HttpException('Book not found', HttpStatus.NOT_FOUND);
 
     if (book.status !== BookStatus.COMPLETED) {
@@ -37,9 +45,15 @@ export class ReviewService {
       );
     }
 
-    const existing = await this.reviewModel.exists({ user: String(userId), book: dto.bookId });
+    const existing = await this.reviewModel.exists({
+      user: String(userId),
+      book: dto.bookId,
+    });
     if (existing) {
-      throw new HttpException('You have already reviewed this book', HttpStatus.CONFLICT);
+      throw new HttpException(
+        'You have already reviewed this book',
+        HttpStatus.CONFLICT,
+      );
     }
 
     let photoUrl: string | undefined;
@@ -63,7 +77,10 @@ export class ReviewService {
       photoPublicId,
     });
 
-    return { message: 'Review submitted and is waiting for approval', data: review };
+    return {
+      message: 'Review submitted and is waiting for approval',
+      data: review,
+    };
   }
 
   // ─── Customer: my own reviews (all statuses) ───────────
@@ -105,7 +122,7 @@ export class ReviewService {
   // ─── Public: header numbers ────────────────────────────
   async getSummary() {
     const [agg, totalBooksCreated] = await Promise.all([
-      this.reviewModel.aggregate([
+      this.reviewModel.aggregate<{ avg: number; count: number }>([
         { $match: { status: ReviewStatus.APPROVED } },
         { $group: { _id: null, avg: { $avg: '$rating' }, count: { $sum: 1 } } },
       ]),
@@ -153,15 +170,21 @@ export class ReviewService {
 
   // ─── Admin: approve / reject ───────────────────────────
   async adminUpdateStatus(id: string, status: ReviewStatus) {
-    const review = await this.reviewModel.findByIdAndUpdate(id, { status }, { new: true });
-    if (!review) throw new HttpException('Review not found', HttpStatus.NOT_FOUND);
+    const review = await this.reviewModel.findByIdAndUpdate(
+      id,
+      { status },
+      { new: true },
+    );
+    if (!review)
+      throw new HttpException('Review not found', HttpStatus.NOT_FOUND);
     return { message: 'Review status updated successfully', data: review };
   }
 
   // ─── Admin: delete ─────────────────────────────────────
   async adminRemove(id: string) {
     const review = await this.reviewModel.findByIdAndDelete(id);
-    if (!review) throw new HttpException('Review not found', HttpStatus.NOT_FOUND);
+    if (!review)
+      throw new HttpException('Review not found', HttpStatus.NOT_FOUND);
 
     if (review.photoPublicId) {
       await this.cloudinaryService.delete(review.photoPublicId);
