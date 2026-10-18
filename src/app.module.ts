@@ -16,6 +16,7 @@ import { CartModule } from './modules/cart/cart.module';
 import { PaymentsModule } from './modules/payments/payments.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
+import { ReviewModule } from './modules/review/review.module';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -43,6 +44,7 @@ import { RolesGuard } from './common/guards/roles.guard';
     AdminModule,
     CartModule,
     PaymentsModule,
+    ReviewModule,
   ],
   controllers: [AppController],
   providers: [
