@@ -4,7 +4,10 @@ import { ConfigService } from '@nestjs/config';
 import { Model } from 'mongoose';
 import Stripe from 'stripe';
 import { Book, BookDocument } from '../book/schemas/book.schema';
-import { PrintOrder, PrintOrderDocument } from '../print-order/schemas/print-order.schema';
+import {
+  PrintOrder,
+  PrintOrderDocument,
+} from '../print-order/schemas/print-order.schema';
 import { User, UserDocument } from '../auth/schemas/user.schema';
 import { BookService } from '../book/book.service';
 import { CartService } from '../cart/cart.service';
@@ -22,13 +25,16 @@ export class PaymentsService {
 
   constructor(
     @InjectModel(Book.name) private readonly bookModel: Model<BookDocument>,
-    @InjectModel(PrintOrder.name) private readonly printOrderModel: Model<PrintOrderDocument>,
+    @InjectModel(PrintOrder.name)
+    private readonly printOrderModel: Model<PrintOrderDocument>,
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
     private readonly bookService: BookService,
     private readonly cartService: CartService,
     private readonly configService: ConfigService,
   ) {
-    this.stripe = new Stripe(this.configService.get<string>('STRIPE_SECRET_KEY')!);
+    this.stripe = new Stripe(
+      this.configService.get<string>('STRIPE_SECRET_KEY')!,
+    );
   }
 
   private toCents(amount: number) {
@@ -84,7 +90,9 @@ export class PaymentsService {
     const cart = await this.cartService.getCart(userId);
     if (!cart.items.length) throw new BadRequestException('Your cart is empty');
     if (cart.items.some((item) => !item.book)) {
-      throw new BadRequestException('A book in your cart is no longer available');
+      throw new BadRequestException(
+        'A book in your cart is no longer available',
+      );
     }
 
     // Remove this user's abandoned unpaid orders so repeated checkout clicks don't pile up duplicates
@@ -174,9 +182,13 @@ export class PaymentsService {
     if (!book) return;
 
     // Not awaited on purpose: Stripe gets its 200 now, the AI call runs in the background
-    this.bookService.generate(book).catch((err) =>
-      this.logger.error(`Generation crashed for book ${bookId}: ${err.message}`),
-    );
+    this.bookService
+      .generate(book)
+      .catch((err) =>
+        this.logger.error(
+          `Generation crashed for book ${bookId}: ${err.message}`,
+        ),
+      );
   }
 
   private async fulfilPrint(session: Stripe.Checkout.Session) {

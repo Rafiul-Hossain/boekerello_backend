@@ -1,37 +1,60 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-import { PrintOrder, PrintOrderDocument } from '../print-order/schemas/print-order.schema';
+import {
+  PrintOrder,
+  PrintOrderDocument,
+} from '../print-order/schemas/print-order.schema';
 import { PrintOrderStatus } from '../../common/enums/print-order.enum';
 import { createPaginationInfo } from '../../common/utils/pagination.util';
 
 @Injectable()
 export class AdminOrderService {
   constructor(
-    @InjectModel(PrintOrder.name) private readonly printOrderModel: Model<PrintOrderDocument>,
+    @InjectModel(PrintOrder.name)
+    private readonly printOrderModel: Model<PrintOrderDocument>,
   ) {}
 
   /** Cards API */
   async getCards() {
-    const [totalOrder, totalPending, totalDelivered, revenueAgg] = await Promise.all([
-      this.printOrderModel.countDocuments(),
-      this.printOrderModel.countDocuments({ status: PrintOrderStatus.PAYMENT_PENDING }),
-      this.printOrderModel.countDocuments({ status: PrintOrderStatus.DELIVERED }),
-      this.printOrderModel.aggregate([{ $group: { _id: null, total: { $sum: '$totalAmount' } } }]),
-    ]);
+    const [totalOrder, totalPending, totalDelivered, revenueAgg] =
+      await Promise.all([
+        this.printOrderModel.countDocuments({
+          status: { $ne: PrintOrderStatus.PAYMENT_PENDING },
+        }),
+        this.printOrderModel.countDocuments({
+          status: PrintOrderStatus.PRINTING,
+        }),
+        this.printOrderModel.countDocuments({
+          status: PrintOrderStatus.DELIVERED,
+        }),
+        this.printOrderModel.aggregate([
+          { $match: { status: { $ne: PrintOrderStatus.PAYMENT_PENDING } } },
+          { $group: { _id: null, total: { $sum: '$totalAmount' } } },
+        ]),
+      ]);
 
     return {
       totalOrder,
       totalPendingOrder: totalPending,
       totalBooksDelivered: totalDelivered,
-      printingRevenue: revenueAgg[0]?.total ?? 0,
+      printingRevenue: Number((revenueAgg[0]?.total ?? 0).toFixed(2)),
     };
   }
 
   /** Table API — filter tabs + search + pagination */
-  async findAll(status?: PrintOrderStatus, search?: string, page = 1, limit = 9) {
+  async findAll(
+    status?: PrintOrderStatus,
+    search?: string,
+    page = 1,
+    limit = 9,
+  ) {
     const filter: any = {};
-    if (status) filter.status = status;
+    if (status) {
+      filter.status = status;
+    } else {
+      filter.status = { $ne: PrintOrderStatus.PAYMENT_PENDING };
+    }
 
     const query = this.printOrderModel
       .find(filter)
@@ -46,14 +69,15 @@ export class AdminOrderService {
       const s = search.toLowerCase();
       orders = orders.filter(
         (o: any) =>
-          o.user?.name?.toLowerCase().includes(s) || o.user?.email?.toLowerCase().includes(s),
+          o.user?.name?.toLowerCase().includes(s) ||
+          o.user?.email?.toLowerCase().includes(s),
       );
     }
 
     const total = orders.length;
     const paged = orders.slice((page - 1) * limit, page * limit);
 
-    return { rows: paged, meta: createPaginationInfo(total, page, limit) };
+    return { rows: paged, meta: createPaginationInfo(page, limit, total) };
   }
 
   async findOne(id: string) {
@@ -66,7 +90,11 @@ export class AdminOrderService {
   }
 
   async updateStatus(id: string, status: PrintOrderStatus) {
-    const order = await this.printOrderModel.findByIdAndUpdate(id, { status }, { new: true });
+    const order = await this.printOrderModel.findByIdAndUpdate(
+      id,
+      { status },
+      { new: true },
+    );
     if (!order) throw new BadRequestException('Order not found');
     return order;
   }

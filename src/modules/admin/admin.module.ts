@@ -18,7 +18,11 @@ import { PrintOrderModule } from '../print-order/print-order.module';
     ]),
     PrintOrderModule, // gives access to PrintOrder model via its exported MongooseModule
   ],
-  controllers: [AdminDashboardController, AdminUserController, AdminOrderController],
+  controllers: [
+    AdminDashboardController,
+    AdminUserController,
+    AdminOrderController,
+  ],
   providers: [AdminDashboardService, AdminUserService, AdminOrderService],
 })
 export class AdminModule {}

@@ -38,7 +38,7 @@ async function bootstrap() {
 
   app.useGlobalFilters(new GlobalExceptionFilter(configService));
   app.useGlobalInterceptors(new ResponseInterceptor());
-    // NEW — Swagger setup
+  // NEW — Swagger setup
   const swaggerConfig = new DocumentBuilder()
     .setTitle('Storybook API')
     .setDescription('API documentation for the Personalized Storybook platform')
@@ -53,7 +53,7 @@ async function bootstrap() {
   SwaggerModule.setup('api/docs', app, document);
   // END NEW
   const port = configService.get<number>('app.port', 5000);
-  
+
   await app.listen(port);
   logger.log(`Server running → http://localhost:${port}/api/v1`);
 }

@@ -20,7 +20,10 @@ import { BookService } from './book.service';
 import { PaymentsService } from '../payments/payments.service';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
-import { createDiskStorage, FILE_SIZE_LIMITS } from '../../common/utils/multer.util';
+import {
+  createDiskStorage,
+  FILE_SIZE_LIMITS,
+} from '../../common/utils/multer.util';
 import { RoleType } from '../../common/enums/role.enum';
 import type { UserDocument } from '../auth/schemas/user.schema';
 
@@ -38,7 +41,8 @@ export class BookController {
   @Public() // guest users can register; logged-in users can omit 'user' and pass Bearer token
   @ApiBearerAuth('access-token')
   @ApiOperation({
-    summary: 'Save the book + register/login user (or use logged-in account), then return Stripe checkout URL',
+    summary:
+      'Save the book + register/login user (or use logged-in account), then return Stripe checkout URL',
   })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
@@ -48,7 +52,8 @@ export class BookController {
       properties: {
         data: {
           type: 'string',
-          description: 'JSON.stringify(CreateBookDto), including the "user" object',
+          description:
+            'JSON.stringify(CreateBookDto), including the "user" object',
           example: JSON.stringify({
             ageCategory: '3-5',
             theme: 'ADVENTURE_AND_CAREERS',
@@ -59,13 +64,21 @@ export class BookController {
             language: 'English',
             regionalVariant: 'Standard (Brits Engls)',
             characters: [
-              { type: 'PERSON', name: 'Lily', gender: 'GIRL', age: 4, hobbies: 'drawing', favoriteFood: 'pizza' },
+              {
+                type: 'PERSON',
+                name: 'Lily',
+                gender: 'GIRL',
+                age: 4,
+                hobbies: 'drawing',
+                favoriteFood: 'pizza',
+              },
               { type: 'ANIMAL', animalName: 'Max', animalSpecies: 'dog' },
             ],
             specialEvent: 'BIRTHDAY',
             creatorName: 'Mum & Dad',
-            foreword: "A story about Lily's first flying adventure with her dog Max.",
-            
+            foreword:
+              "A story about Lily's first flying adventure with her dog Max.",
+
             user: {
               name: 'Jane Doe',
               country: 'United Kingdom',
@@ -113,14 +126,17 @@ export class BookController {
 
     // The book is already saved. If Stripe fails, keep it and return checkout: null,
     // so the client can retry via POST /payments/generation/checkout.
-    let checkout: { checkoutUrl: string | null; sessionId: string } | null = null;
+    let checkout: { checkoutUrl: string | null; sessionId: string } | null =
+      null;
     try {
       checkout = await this.paymentsService.createGenerationCheckout(
         result.user._id.toString(),
         result.book._id.toString(),
       );
     } catch (err: any) {
-      this.logger.error(`Checkout creation failed for book ${result.book._id}: ${err.message}`);
+      this.logger.error(
+        `Checkout creation failed for book ${result.book._id}: ${err.message}`,
+      );
     }
 
     return {
@@ -131,7 +147,9 @@ export class BookController {
 
   @Get()
   @ApiBearerAuth('access-token')
-  @ApiOperation({ summary: 'Get books: all books for Admin, own books for User' })
+  @ApiOperation({
+    summary: 'Get books: all books for Admin, own books for User',
+  })
   async findAll(@CurrentUser() user: { _id: string; role: RoleType }) {
     const books = await this.bookService.findAllForUser(user._id, user.role);
     return { message: 'Books fetched successfully', data: books };
@@ -139,7 +157,9 @@ export class BookController {
 
   @Get(':id')
   @ApiBearerAuth('access-token')
-  @ApiOperation({ summary: 'Get one book by id (also used to poll generation status)' })
+  @ApiOperation({
+    summary: 'Get one book by id (also used to poll generation status)',
+  })
   async findOne(@CurrentUser('_id') userId: string, @Param('id') id: string) {
     const book = await this.bookService.findOne(id, userId);
     return { message: 'Book fetched successfully', data: book };
@@ -147,14 +167,21 @@ export class BookController {
 
   @Post(':id/retry')
   @ApiBearerAuth('access-token')
-  @ApiOperation({ summary: 'Retry AI generation for a paid book that failed or got stuck' })
+  @ApiOperation({
+    summary: 'Retry AI generation for a paid book that failed or got stuck',
+  })
   async retry(
     @CurrentUser() user: { _id: string; role: RoleType },
     @Param('id') id: string,
   ) {
-    const book = await this.bookService.retryGeneration(id, user._id, user.role);
+    const book = await this.bookService.retryGeneration(
+      id,
+      user._id,
+      user.role,
+    );
     return {
-      message: 'Book generation restarted successfully. You can poll GET /books/:id to check status.',
+      message:
+        'Book generation restarted successfully. You can poll GET /books/:id to check status.',
       data: book,
     };
   }

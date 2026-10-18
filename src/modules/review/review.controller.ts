@@ -13,7 +13,13 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiTags, ApiBearerAuth, ApiOperation, ApiConsumes, ApiBody } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiBearerAuth,
+  ApiOperation,
+  ApiConsumes,
+  ApiBody,
+} from '@nestjs/swagger';
 import { ReviewService } from './review.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
@@ -21,7 +27,10 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RoleType } from '../../common/enums/role.enum';
-import { createDiskStorage, FILE_SIZE_LIMITS } from '../../common/utils/multer.util';
+import {
+  createDiskStorage,
+  FILE_SIZE_LIMITS,
+} from '../../common/utils/multer.util';
 import {
   CreateReviewDto,
   GetReviewsQueryDto,
@@ -45,7 +54,9 @@ export class ReviewController {
 
   @Public()
   @Get('summary')
-  @ApiOperation({ summary: 'Public: average rating, total reviews, total books created' })
+  @ApiOperation({
+    summary: 'Public: average rating, total reviews, total books created',
+  })
   getSummary() {
     return this.reviewService.getSummary();
   }
@@ -53,14 +64,18 @@ export class ReviewController {
   // ─── Customer ──────────────────────────────────────────
   @Get('mine')
   @ApiBearerAuth('access-token')
-  @ApiOperation({ summary: 'Customer: my own reviews, including ones still pending' })
+  @ApiOperation({
+    summary: 'Customer: my own reviews, including ones still pending',
+  })
   findMine(@CurrentUser('_id') userId: string) {
     return this.reviewService.findMine(userId);
   }
 
   @Post()
   @ApiBearerAuth('access-token')
-  @ApiOperation({ summary: 'Customer: review a completed book (optional photo)' })
+  @ApiOperation({
+    summary: 'Customer: review a completed book (optional photo)',
+  })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {
@@ -80,7 +95,10 @@ export class ReviewController {
       limits: { fileSize: FILE_SIZE_LIMITS.image },
       fileFilter: (_req, file, cb) => {
         if (!file.mimetype.startsWith('image/')) {
-          return cb(new BadRequestException('Only image files are allowed'), false);
+          return cb(
+            new BadRequestException('Only image files are allowed'),
+            false,
+          );
         }
         cb(null, true);
       },
@@ -99,7 +117,9 @@ export class ReviewController {
   @UseGuards(RolesGuard)
   @Roles(RoleType.ADMIN)
   @ApiBearerAuth('access-token')
-  @ApiOperation({ summary: 'Admin: all reviews with search, status filter, pagination' })
+  @ApiOperation({
+    summary: 'Admin: all reviews with search, status filter, pagination',
+  })
   adminFindAll(@Query() query: AdminGetReviewsQueryDto) {
     return this.reviewService.adminFindAll(query);
   }
@@ -109,7 +129,10 @@ export class ReviewController {
   @Roles(RoleType.ADMIN)
   @ApiBearerAuth('access-token')
   @ApiOperation({ summary: 'Admin: approve or reject a review' })
-  adminUpdateStatus(@Param('id') id: string, @Body() dto: UpdateReviewStatusDto) {
+  adminUpdateStatus(
+    @Param('id') id: string,
+    @Body() dto: UpdateReviewStatusDto,
+  ) {
     return this.reviewService.adminUpdateStatus(id, dto.status);
   }
 

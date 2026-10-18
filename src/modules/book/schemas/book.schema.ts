@@ -86,7 +86,7 @@ export class Book {
   @Prop()
   pdfUrl?: string;
 
-    @Prop()
+  @Prop()
   generationAmount?: number; // set once payment module charges for generation
 
   @Prop()

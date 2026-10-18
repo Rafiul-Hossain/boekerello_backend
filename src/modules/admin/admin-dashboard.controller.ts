@@ -21,7 +21,9 @@ export class AdminDashboardController {
   @Get('overview-graph')
   @ApiOperation({ summary: 'Monthly Generation vs Printing revenue graph' })
   async getGraph(@Query('year') year?: number) {
-    const data = await this.dashboardService.getOverviewGraph(year ? Number(year) : undefined);
+    const data = await this.dashboardService.getOverviewGraph(
+      year ? Number(year) : undefined,
+    );
     return { message: 'Overview graph fetched successfully', data };
   }
 }

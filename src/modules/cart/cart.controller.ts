@@ -1,4 +1,12 @@
-import { Controller, Get, Post, Patch, Delete, Param, Body } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Patch,
+  Delete,
+  Param,
+  Body,
+} from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { CartService } from './cart.service';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -20,8 +28,15 @@ export class CartController {
 
   @Post('items')
   @ApiOperation({ summary: 'Add a completed book (hardcopy) to the cart' })
-  async addItem(@CurrentUser('_id') userId: string, @Body() dto: AddCartItemDto) {
-    const data = await this.cartService.addItem(userId, dto.bookId, dto.quantity);
+  async addItem(
+    @CurrentUser('_id') userId: string,
+    @Body() dto: AddCartItemDto,
+  ) {
+    const data = await this.cartService.addItem(
+      userId,
+      dto.bookId,
+      dto.quantity,
+    );
     return { message: 'Item added to cart successfully', data };
   }
 
@@ -32,13 +47,20 @@ export class CartController {
     @Param('itemId') itemId: string,
     @Body() dto: UpdateCartItemDto,
   ) {
-    const data = await this.cartService.updateItemQuantity(userId, itemId, dto.quantity);
+    const data = await this.cartService.updateItemQuantity(
+      userId,
+      itemId,
+      dto.quantity,
+    );
     return { message: 'Cart item updated successfully', data };
   }
 
   @Delete('items/:itemId')
   @ApiOperation({ summary: 'Remove one item from the cart' })
-  async removeItem(@CurrentUser('_id') userId: string, @Param('itemId') itemId: string) {
+  async removeItem(
+    @CurrentUser('_id') userId: string,
+    @Param('itemId') itemId: string,
+  ) {
     const data = await this.cartService.removeItem(userId, itemId);
     return { message: 'Cart item removed successfully', data };
   }

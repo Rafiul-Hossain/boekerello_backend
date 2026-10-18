@@ -23,7 +23,7 @@ export class CartService {
 
   async getCart(ownerId: string) {
     const cart = await this.getOrCreateCart(ownerId);
-    await cart.populate('items.book', 'theme coverImageUrl creatorName');
+    await cart.populate('items.book', 'title theme coverImageUrl creatorName');
     return this.withTotals(cart);
   }
 
@@ -31,7 +31,9 @@ export class CartService {
     const book = await this.bookModel.findOne({ _id: bookId, owner: ownerId });
     if (!book) throw new BadRequestException('Book not found');
     if (book.status !== BookStatus.COMPLETED) {
-      throw new BadRequestException('Only a completed (generated) book can be ordered as hardcopy');
+      throw new BadRequestException(
+        'Only a completed (generated) book can be ordered as hardcopy',
+      );
     }
 
     const cart = await this.getOrCreateCart(ownerId);
@@ -48,7 +50,7 @@ export class CartService {
     }
 
     await cart.save();
-    await cart.populate('items.book', 'theme coverImageUrl creatorName');
+    await cart.populate('items.book', 'title theme coverImageUrl creatorName');
     return this.withTotals(cart);
   }
 
@@ -59,7 +61,7 @@ export class CartService {
 
     item.quantity = quantity;
     await cart.save();
-    await cart.populate('items.book', 'theme coverImageUrl creatorName');
+    await cart.populate('items.book', 'title theme coverImageUrl creatorName');
     return this.withTotals(cart);
   }
 
@@ -67,7 +69,7 @@ export class CartService {
     const cart = await this.getOrCreateCart(ownerId);
     (cart.items as any).id(itemId)?.deleteOne();
     await cart.save();
-    await cart.populate('items.book', 'theme coverImageUrl creatorName');
+    await cart.populate('items.book', 'title theme coverImageUrl creatorName');
     return this.withTotals(cart);
   }
 
@@ -88,7 +90,9 @@ export class CartService {
       subtotal: Number((item.quantity * item.pricePerCopy).toFixed(2)),
     }));
 
-    const total = Number(items.reduce((sum, i) => sum + i.subtotal, 0).toFixed(2));
+    const total = Number(
+      items.reduce((sum, i) => sum + i.subtotal, 0).toFixed(2),
+    );
 
     return {
       _id: cart._id,
