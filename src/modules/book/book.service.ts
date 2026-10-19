@@ -14,6 +14,7 @@ import * as jwt from 'jsonwebtoken';
 import { ConfigService } from '@nestjs/config';
 import { Book, BookDocument } from './schemas/book.schema';
 import { CreateBookDto, BookUserDetailsDto } from './dto/create-book.dto';
+import { UpdateBookDto } from './dto/update-book.dto';
 import { CharacterType, BookStatus } from '../../common/enums/book.enum';
 import { CloudinaryService } from '../../infrastructure/cloudinary/cloudinary.service';
 import { RoleType } from '../../common/enums/role.enum';
@@ -190,18 +191,54 @@ export class BookService {
       book.coverImageUrl = generated.coverImageUrl;
       book.status = BookStatus.COMPLETED;
       book.generationError = undefined;
+      book.failureType = undefined;
+      book.failureMessage = undefined;
       this.logger.log(
         `[AI Generation] Successfully completed and saved book ID: ${book._id}`,
       );
     } catch (err: any) {
       book.status = BookStatus.FAILED;
-      const aiError = err.response?.data
-        ? JSON.stringify(err.response.data)
-        : undefined;
-      const errorMsg = aiError ?? err.message ?? 'AI generation failed';
-      book.generationError = errorMsg;
+
+      const status = err.response?.status;
+      const errData = err.response?.data;
+      const rawErrorMsg = errData
+        ? typeof errData === 'object'
+          ? JSON.stringify(errData)
+          : String(errData)
+        : (err.message ?? 'AI generation failed');
+      book.generationError = rawErrorMsg;
+
+      // Classify error type and user-friendly explanation
+      if (errData?.error?.code === 'image_quality_rejected') {
+        book.failureType = 'IMAGE_QUALITY';
+        book.failureMessage =
+          errData.error.message ||
+          'Generated illustrations did not meet visual quality and consistency checks.';
+      } else if (
+        err.message?.includes('moderation') ||
+        errData?.moderation ||
+        errData?.approved === false
+      ) {
+        book.failureType = 'CONTENT_MODERATION';
+        book.failureMessage =
+          'Story content was flagged by the content moderation filter.';
+      } else if (
+        status === 504 ||
+        err.code === 'ECONNABORTED' ||
+        (typeof rawErrorMsg === 'string' &&
+          rawErrorMsg.includes('504 Gateway Time-out'))
+      ) {
+        book.failureType = 'TIMEOUT';
+        book.failureMessage =
+          'The AI generation server took too long to respond. Please try again.';
+      } else {
+        book.failureType = 'SERVER_ERROR';
+        book.failureMessage =
+          'An unexpected error occurred during generation. Please try again.';
+      }
+
       this.logger.error(
-        `[AI Generation] Failed for book ID: ${book._id}. Error: ${errorMsg}`,
+        `[AI Generation] Failed for book ID: ${book._id}. Type: ${book.failureType}. Error: ${rawErrorMsg}`,
       );
     }
 
@@ -210,6 +247,7 @@ export class BookService {
 
   /**
    * Allows retrying AI generation for a paid book that is stuck in GENERATING or FAILED.
+   * Capped at 5 retries to prevent infinite costly generation loops.
    */
   async retryGeneration(bookId: string, userId: string, role: RoleType) {
     const filter =
@@ -227,6 +265,13 @@ export class BookService {
 
     if (book.status === BookStatus.COMPLETED) {
       throw new BadRequestException('Book is already generated successfully');
+    }
+
+    const MAX_RETRIES = 5;
+    if ((book.retryCount ?? 0) >= MAX_RETRIES) {
+      throw new BadRequestException(
+        `Maximum retry limit (${MAX_RETRIES}) reached for this book. Please contact support for assistance or a refund.`,
+      );
     }
 
     // A running generation can take a long time. Treat GENERATING as stuck
@@ -250,7 +295,12 @@ export class BookService {
       },
       {
         $set: { status: BookStatus.GENERATING },
-        $unset: { generationError: 1 },
+        $inc: { retryCount: 1 },
+        $unset: {
+          generationError: 1,
+          failureType: 1,
+          failureMessage: 1,
+        },
       },
       { new: true },
     );
@@ -259,7 +309,7 @@ export class BookService {
     }
 
     this.logger.log(
-      `[AI Generation] Retry manually triggered for book ID: ${claimed._id} by user: ${userId}`,
+      `[AI Generation] Retry manually triggered (attempt ${claimed.retryCount}/${MAX_RETRIES}) for book ID: ${claimed._id} by user: ${userId}`,
     );
 
     // Fire AI call in background
@@ -510,6 +560,60 @@ export class BookService {
       owner: String(ownerId),
     });
     if (!book) throw new BadRequestException('Book not found');
+    return book;
+  }
+
+  /**
+   * Customer: update/edit their completed book (author, title, position, preface, font, cover photo, pages)
+   */
+  async update(
+    bookId: string,
+    userId: string,
+    dto: UpdateBookDto,
+    coverImageFile?: Express.Multer.File,
+  ) {
+    const book = await this.bookModel.findOne({
+      _id: bookId,
+      owner: String(userId),
+    });
+    if (!book) throw new BadRequestException('Book not found');
+
+    if (book.status !== BookStatus.COMPLETED) {
+      throw new BadRequestException('Only completed books can be edited');
+    }
+
+    // If new cover photo was uploaded via multipart/form-data
+    if (coverImageFile) {
+      const uploaded = await this.cloudinaryService.upload(
+        coverImageFile.path,
+        `cover-${userId}-${Date.now()}`,
+        `storybook/covers/${userId}`,
+      );
+      book.coverImageUrl = uploaded.url;
+    }
+
+    if (dto.title !== undefined) book.title = dto.title;
+    if (dto.titlePosition !== undefined) book.titlePosition = dto.titlePosition;
+    if (dto.creatorName !== undefined) book.creatorName = dto.creatorName;
+    if (dto.backCoverText !== undefined) book.backCoverText = dto.backCoverText;
+    if (dto.foreword !== undefined) book.foreword = dto.foreword;
+    if (dto.font !== undefined) book.font = dto.font as any;
+
+    if (dto.pages) {
+      let pagesArray = dto.pages;
+      if (typeof pagesArray === 'string') {
+        try {
+          pagesArray = JSON.parse(pagesArray);
+        } catch {
+          throw new BadRequestException('`pages` field must be valid JSON');
+        }
+      }
+      if (Array.isArray(pagesArray)) {
+        book.pages = pagesArray as any;
+      }
+    }
+
+    await book.save();
     return book;
   }
 

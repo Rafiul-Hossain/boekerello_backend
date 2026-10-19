@@ -83,6 +83,12 @@ export class Book {
   @Prop({ trim: true })
   title?: string;
 
+  @Prop({ trim: true, default: 'Middle' })
+  titlePosition?: string; // 'Top' | 'Middle' | 'Bottom'
+
+  @Prop({ trim: true })
+  backCoverText?: string; // Text on the back cover
+
   @Prop()
   pdfUrl?: string;
 
@@ -97,6 +103,15 @@ export class Book {
 
   @Prop()
   generationError?: string; // populated if AI call fails
+
+  @Prop({ default: 0 })
+  retryCount: number;
+
+  @Prop()
+  failureType?: string; // 'IMAGE_QUALITY' | 'CONTENT_MODERATION' | 'TIMEOUT' | 'SERVER_ERROR'
+
+  @Prop()
+  failureMessage?: string; // User-friendly error message for frontend display
 
   // ---- status ----
   @Prop({ type: String, enum: BookStatus, default: BookStatus.SUBMITTED })

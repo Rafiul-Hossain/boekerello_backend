@@ -2,14 +2,20 @@ import {
   Controller,
   Post,
   Get,
+  Put,
+  Patch,
   Param,
   Body,
   UseInterceptors,
   UploadedFiles,
+  UploadedFile,
   Logger,
   BadRequestException,
 } from '@nestjs/common';
-import { FileFieldsInterceptor } from '@nestjs/platform-express';
+import {
+  FileFieldsInterceptor,
+  FileInterceptor,
+} from '@nestjs/platform-express';
 import {
   ApiTags,
   ApiBearerAuth,
@@ -19,6 +25,7 @@ import {
 } from '@nestjs/swagger';
 import { BookService } from './book.service';
 import { PaymentsService } from '../payments/payments.service';
+import { UpdateBookDto } from './dto/update-book.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import {
@@ -179,6 +186,75 @@ export class BookController {
   async findOne(@CurrentUser('_id') userId: string, @Param('id') id: string) {
     const book = await this.bookService.findOne(id, userId);
     return { message: 'Book fetched successfully', data: book };
+  }
+
+  @Put(':id')
+  @Patch(':id')
+  @ApiBearerAuth('access-token')
+  @ApiOperation({
+    summary:
+      'Customer: update/edit their completed book (multipart/form-data with optional coverImage file)',
+  })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', example: "Lisa's Camping Adventure" },
+        titlePosition: { type: 'string', example: 'Middle' },
+        creatorName: { type: 'string', example: 'Mum & Dad' },
+        backCoverText: {
+          type: 'string',
+          example: 'A wonderful story about Lisa exploring the forest.',
+        },
+        foreword: {
+          type: 'string',
+          example: 'For our dear Lisa, with lots of love.',
+        },
+        font: { type: 'string', example: 'STORYBOOK_CLASSIC' },
+        coverImage: {
+          type: 'string',
+          format: 'binary',
+          description: 'Optional replacement cover image file',
+        },
+        pages: {
+          type: 'string',
+          description: 'Optional JSON string of updated pages array',
+          example: JSON.stringify([
+            { pageNumber: 1, text: 'Updated text for page 1...' },
+          ]),
+        },
+      },
+    },
+  })
+  @UseInterceptors(
+    FileInterceptor('coverImage', {
+      storage: createDiskStorage('images'),
+      limits: { fileSize: FILE_SIZE_LIMITS.image },
+      fileFilter: (_req, file, cb) => {
+        if (!file.mimetype.startsWith('image/')) {
+          return cb(
+            new BadRequestException(
+              'Only image files are allowed for coverImage',
+            ),
+            false,
+          );
+        }
+        cb(null, true);
+      },
+    }),
+  )
+  async update(
+    @CurrentUser('_id') userId: string,
+    @Param('id') id: string,
+    @Body() dto: UpdateBookDto,
+    @UploadedFile() file?: Express.Multer.File,
+  ) {
+    const updatedBook = await this.bookService.update(id, userId, dto, file);
+    return {
+      message: 'Book updated successfully',
+      data: updatedBook,
+    };
   }
 
   @Post(':id/retry')
