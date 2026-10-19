@@ -59,6 +59,13 @@ export class PaymentsService {
       throw new BadRequestException('This book is not awaiting payment');
     }
 
+    // Expire any older open checkout for this book so it cannot also be paid
+    if (book.stripeSessionId) {
+      await this.stripe.checkout.sessions
+        .expire(book.stripeSessionId)
+        .catch(() => undefined);
+    }
+
     const session = await this.stripe.checkout.sessions.create({
       mode: 'payment',
       customer_email: await this.getEmail(userId),
@@ -95,7 +102,18 @@ export class PaymentsService {
       );
     }
 
-    // Remove this user's abandoned unpaid orders so repeated checkout clicks don't pile up duplicates
+    // Expire this user's older unpaid checkouts, then remove their unpaid orders
+    const staleSessionIds = await this.printOrderModel.distinct(
+      'stripeSessionId',
+      { user: userId, status: PrintOrderStatus.PAYMENT_PENDING },
+    );
+    await Promise.all(
+      staleSessionIds
+        .filter(Boolean)
+        .map((id) =>
+          this.stripe.checkout.sessions.expire(id).catch(() => undefined),
+        ),
+    );
     await this.printOrderModel.deleteMany({
       user: userId,
       status: PrintOrderStatus.PAYMENT_PENDING,
@@ -198,6 +216,18 @@ export class PaymentsService {
       { stripeSessionId: session.id, status: PrintOrderStatus.PAYMENT_PENDING },
       { $set: { status: PrintOrderStatus.PRINTING, paidAt: new Date() } },
     );
+
+    if (result.matchedCount === 0) {
+      const alreadyProcessed = await this.printOrderModel.exists({
+        stripeSessionId: session.id,
+      });
+      if (!alreadyProcessed) {
+        this.logger.error(
+          `PAID print session ${session.id} (user ${userId}) has no matching orders - needs manual follow-up or refund`,
+        );
+      }
+      return;
+    }
 
     // modifiedCount 0 means this event was already processed
     if (result.modifiedCount > 0 && userId) {

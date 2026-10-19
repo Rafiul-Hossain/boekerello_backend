@@ -140,6 +140,13 @@ export class AuthService {
       throw new HttpException('Invalid refresh token', HttpStatus.UNAUTHORIZED);
     }
 
+    if (user.status === UserStatus.SUSPENDED) {
+      throw new HttpException(
+        'Your account has been suspended. Please contact support.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
     try {
       const decoded: any = jwt.verify(dto.refreshToken, this.refreshSecret);
 

@@ -7,6 +7,7 @@ import {
   UseInterceptors,
   UploadedFiles,
   Logger,
+  BadRequestException,
 } from '@nestjs/common';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import {
@@ -110,6 +111,21 @@ export class BookController {
       {
         storage: createDiskStorage('images'),
         limits: { fileSize: FILE_SIZE_LIMITS.audio },
+        fileFilter: (_req, file, cb) => {
+          const ok =
+            (file.fieldname === 'characterPhotos' &&
+              file.mimetype.startsWith('image/')) ||
+            (file.fieldname === 'voiceRecording' &&
+              file.mimetype.startsWith('audio/'));
+          cb(
+            ok
+              ? null
+              : new BadRequestException(
+                  `Invalid file type for ${file.fieldname}`,
+                ),
+            ok,
+          );
+        },
       },
     ),
   )

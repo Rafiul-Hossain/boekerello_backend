@@ -34,12 +34,7 @@ export class AdminDashboardService {
         status: { $ne: PrintOrderStatus.PAYMENT_PENDING },
       }),
       this.bookModel.aggregate([
-        {
-          $match: {
-            status: BookStatus.COMPLETED,
-            generationAmount: { $exists: true },
-          },
-        },
+        { $match: { paidAt: { $exists: true } } },
         { $group: { _id: null, total: { $sum: '$generationAmount' } } },
       ]),
       this.printOrderModel.aggregate([
@@ -67,9 +62,7 @@ export class AdminDashboardService {
       this.bookModel.aggregate([
         {
           $match: {
-            status: BookStatus.COMPLETED,
-            generationAmount: { $exists: true },
-            createdAt: {
+            paidAt: {
               $gte: new Date(`${year}-01-01`),
               $lt: new Date(`${year + 1}-01-01`),
             },
@@ -77,7 +70,7 @@ export class AdminDashboardService {
         },
         {
           $group: {
-            _id: { $month: '$createdAt' },
+            _id: { $month: '$paidAt' },
             total: { $sum: '$generationAmount' },
           },
         },
@@ -85,8 +78,7 @@ export class AdminDashboardService {
       this.printOrderModel.aggregate([
         {
           $match: {
-            status: { $ne: PrintOrderStatus.PAYMENT_PENDING },
-            createdAt: {
+            paidAt: {
               $gte: new Date(`${year}-01-01`),
               $lt: new Date(`${year + 1}-01-01`),
             },
@@ -94,7 +86,7 @@ export class AdminDashboardService {
         },
         {
           $group: {
-            _id: { $month: '$createdAt' },
+            _id: { $month: '$paidAt' },
             total: { $sum: '$totalAmount' },
           },
         },

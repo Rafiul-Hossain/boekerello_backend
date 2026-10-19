@@ -90,12 +90,19 @@ export class AdminOrderService {
   }
 
   async updateStatus(id: string, status: PrintOrderStatus) {
-    const order = await this.printOrderModel.findByIdAndUpdate(
-      id,
-      { status },
-      { new: true },
-    );
+    const order = await this.printOrderModel.findById(id);
     if (!order) throw new BadRequestException('Order not found');
+    if (!order.paidAt) {
+      throw new BadRequestException('This order has not been paid yet');
+    }
+    if (status === PrintOrderStatus.PAYMENT_PENDING) {
+      throw new BadRequestException(
+        'A paid order cannot be moved back to payment pending',
+      );
+    }
+
+    order.status = status;
+    await order.save();
     return order;
   }
 }

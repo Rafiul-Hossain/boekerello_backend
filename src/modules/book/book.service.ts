@@ -2,6 +2,7 @@ import {
   Injectable,
   BadRequestException,
   UnprocessableEntityException,
+  ForbiddenException,
   Logger,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
@@ -19,6 +20,8 @@ import { RoleType } from '../../common/enums/role.enum';
 import { THEME_SUBJECT_MAP } from '../../common/enums/theme-subject.map';
 import { PRICING } from '../../common/constants/pricing.constant';
 import { User, UserDocument } from '../auth/schemas/user.schema';
+import { UserStatus } from '../../common/enums/user-status.enum';
+import { FILE_SIZE_LIMITS } from '../../common/utils/multer.util';
 
 interface AiBookResult {
   title?: string;
@@ -85,6 +88,11 @@ export class BookService {
     const ownerId = user._id.toString();
 
     const photos = files.characterPhotos ?? [];
+    if (photos.some((photo) => photo.size > FILE_SIZE_LIMITS.image)) {
+      throw new BadRequestException(
+        'Each character photo must be 10MB or smaller',
+      );
+    }
     if (photos.length && photos.length !== dto.characters.length) {
       throw new BadRequestException(
         `Expected ${dto.characters.length} character photo(s) (one per character, same order) but received ${photos.length}.`,
@@ -211,7 +219,7 @@ export class BookService {
     const book = await this.bookModel.findOne(filter);
     if (!book) throw new BadRequestException('Book not found');
 
-    if (book.status === BookStatus.PENDING_PAYMENT) {
+    if (!book.paidAt) {
       throw new BadRequestException(
         'Cannot generate: book payment has not been completed',
       );
@@ -221,22 +229,47 @@ export class BookService {
       throw new BadRequestException('Book is already generated successfully');
     }
 
-    book.status = BookStatus.GENERATING;
-    book.generationError = undefined;
-    await book.save();
+    // A running generation can take a long time. Treat GENERATING as stuck
+    // only once the AI call timeout (20 min) has clearly passed.
+    if (book.status === BookStatus.GENERATING) {
+      const stuckAfterMs = 25 * 60_000;
+      const lastUpdate = (book as any).updatedAt?.getTime?.() ?? 0;
+      if (Date.now() - lastUpdate < stuckAfterMs) {
+        throw new BadRequestException(
+          'Generation is still in progress. Please wait.',
+        );
+      }
+    }
+
+    // Atomic claim: if two retries arrive together, only one gets the book
+    const claimed = await this.bookModel.findOneAndUpdate(
+      {
+        _id: book._id,
+        status: book.status,
+        updatedAt: (book as any).updatedAt,
+      },
+      {
+        $set: { status: BookStatus.GENERATING },
+        $unset: { generationError: 1 },
+      },
+      { new: true },
+    );
+    if (!claimed) {
+      throw new BadRequestException('Generation was already restarted');
+    }
 
     this.logger.log(
-      `[AI Generation] Retry manually triggered for book ID: ${book._id} by user: ${userId}`,
+      `[AI Generation] Retry manually triggered for book ID: ${claimed._id} by user: ${userId}`,
     );
 
     // Fire AI call in background
-    this.generate(book).catch((err) =>
+    this.generate(claimed).catch((err) =>
       this.logger.error(
-        `Generation crashed for book ${book._id}: ${err.message}`,
+        `Generation crashed for book ${claimed._id}: ${err.message}`,
       ),
     );
 
-    return book;
+    return claimed;
   }
 
   /**
@@ -255,6 +288,11 @@ export class BookService {
       if (!isMatch) {
         throw new BadRequestException(
           'An account with this email already exists. Please enter the correct password to continue, or log in first.',
+        );
+      }
+      if (user.status === UserStatus.SUSPENDED) {
+        throw new ForbiddenException(
+          'Your account has been suspended. Please contact support.',
         );
       }
     } else {
