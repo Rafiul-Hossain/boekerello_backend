@@ -30,7 +30,11 @@ export class PrintOrderService {
   /** Customer: get single print order details and tracking status */
   async findOne(id: string, userId: string) {
     const order = await this.printOrderModel
-      .findOne({ _id: id, user: userId })
+      .findOne({
+        _id: id,
+        user: userId,
+        status: { $ne: PrintOrderStatus.PAYMENT_PENDING },
+      })
       .populate('book', 'title theme coverImageUrl creatorName pages');
 
     if (!order) {

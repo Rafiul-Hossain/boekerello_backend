@@ -3,6 +3,7 @@ import {
   CanActivate,
   ExecutionContext,
   UnauthorizedException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
@@ -12,6 +13,7 @@ import { Model } from 'mongoose';
 
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { USER_SELECT_FIELDS } from '../../core/constants';
+import { UserStatus } from '../enums/user-status.enum';
 import { User, UserDocument } from '../../modules/auth/schemas/user.schema';
 
 // if route is public -> Extract & Verify JWT token -> find user -> attach user to request -> return true/false
@@ -44,7 +46,7 @@ export class JwtAuthGuard implements CanActivate {
           const user = await this.userModel
             .findById(decoded._id)
             .select(USER_SELECT_FIELDS);
-          if (user) {
+          if (user && user.status !== UserStatus.SUSPENDED) {
             request.user = user;
           }
         } catch {
@@ -64,11 +66,20 @@ export class JwtAuthGuard implements CanActivate {
         .findById(decoded._id)
         .select(USER_SELECT_FIELDS);
       if (!user) throw new UnauthorizedException('User not found');
+      if (user.status === UserStatus.SUSPENDED) {
+        throw new ForbiddenException(
+          'Your account has been suspended. Please contact support.',
+        );
+      }
 
       request.user = user;
       return true;
     } catch (err) {
-      if (err instanceof UnauthorizedException) throw err;
+      if (
+        err instanceof UnauthorizedException ||
+        err instanceof ForbiddenException
+      )
+        throw err;
       throw new UnauthorizedException('Invalid or expired token');
     }
   }
