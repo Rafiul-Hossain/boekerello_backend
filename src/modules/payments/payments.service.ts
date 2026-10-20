@@ -94,12 +94,59 @@ export class PaymentsService {
   // ---------- Hardcopy (€34.60 x quantity) ----------
 
   async createPrintCheckout(userId: string, dto: CreatePrintCheckoutDto) {
-    const cart = await this.cartService.getCart(userId);
-    if (!cart.items.length) throw new BadRequestException('Your cart is empty');
-    if (cart.items.some((item) => !item.book)) {
-      throw new BadRequestException(
-        'A book in your cart is no longer available',
-      );
+    let checkoutItems: Array<{
+      bookId: any;
+      bookTitle: string;
+      quantity: number;
+      pricePerCopy: number;
+      subtotal: number;
+    }> = [];
+
+    // Option 1: Direct 1-call checkout (Buy Now for a specific book without cart)
+    if (dto.bookId) {
+      const book = await this.bookModel.findOne({
+        _id: dto.bookId,
+        owner: String(userId),
+      });
+      if (!book) throw new BadRequestException('Book not found');
+      if (book.status !== BookStatus.COMPLETED) {
+        throw new BadRequestException(
+          'Only completed books can be ordered for printing',
+        );
+      }
+
+      const quantity = dto.quantity ?? 1;
+      const pricePerCopy = PRICING.HARDCOPY_PRICE_PER_COPY;
+      checkoutItems = [
+        {
+          bookId: book._id,
+          bookTitle: book.title || 'Personalized hardcopy storybook',
+          quantity,
+          pricePerCopy,
+          subtotal: quantity * pricePerCopy,
+        },
+      ];
+    } else {
+      // Option 2: Fallback to cart items if multiple books were added
+      const cart = await this.cartService.getCart(userId);
+      if (!cart.items.length) {
+        throw new BadRequestException(
+          'Please provide a bookId or add items to your cart before checkout',
+        );
+      }
+      if (cart.items.some((item) => !item.book)) {
+        throw new BadRequestException(
+          'A book in your cart is no longer available',
+        );
+      }
+
+      checkoutItems = cart.items.map((item) => ({
+        bookId: item.book._id,
+        bookTitle: item.book.title || 'Personalized hardcopy storybook',
+        quantity: item.quantity,
+        pricePerCopy: item.pricePerCopy,
+        subtotal: item.subtotal,
+      }));
     }
 
     // Expire this user's older unpaid checkouts, then remove their unpaid orders
@@ -120,9 +167,9 @@ export class PaymentsService {
     });
 
     const orders = await this.printOrderModel.insertMany(
-      cart.items.map((item) => ({
+      checkoutItems.map((item) => ({
         user: userId,
-        book: item.book._id,
+        book: item.bookId,
         quantity: item.quantity,
         pricePerCopy: item.pricePerCopy,
         totalAmount: item.subtotal,
@@ -136,12 +183,14 @@ export class PaymentsService {
       const session = await this.stripe.checkout.sessions.create({
         mode: 'payment',
         customer_email: await this.getEmail(userId),
-        line_items: cart.items.map((item) => ({
+        line_items: checkoutItems.map((item) => ({
           quantity: item.quantity,
           price_data: {
             currency: PRICING.CURRENCY,
             unit_amount: this.toCents(item.pricePerCopy),
-            product_data: { name: 'Personalized hardcopy storybook' },
+            product_data: {
+              name: item.bookTitle || 'Personalized hardcopy storybook',
+            },
           },
         })),
         client_reference_id: userId,
