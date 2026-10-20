@@ -1,5 +1,6 @@
-import { IsOptional, IsString } from 'class-validator';
+import { IsOptional, IsString, IsEnum, IsIn, MaxLength } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { FontType } from '../../../common/enums/book.enum';
 
 export class UpdateBookDto {
   @ApiPropertyOptional({
@@ -8,14 +9,17 @@ export class UpdateBookDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   title?: string;
 
   @ApiPropertyOptional({
     description: 'Position of title on cover',
     example: 'Middle',
+    enum: ['Top', 'Middle', 'Bottom'],
   })
   @IsOptional()
   @IsString()
+  @IsIn(['Top', 'Middle', 'Bottom'])
   titlePosition?: string;
 
   @ApiPropertyOptional({
@@ -24,6 +28,7 @@ export class UpdateBookDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   creatorName?: string;
 
   @ApiPropertyOptional({
@@ -32,6 +37,7 @@ export class UpdateBookDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(500)
   backCoverText?: string;
 
   @ApiPropertyOptional({
@@ -40,19 +46,21 @@ export class UpdateBookDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(1000)
   foreword?: string;
 
   @ApiPropertyOptional({
     description: 'Chosen font for book',
-    example: 'STORYBOOK_CLASSIC',
+    enum: FontType,
+    example: FontType.STORYBOOK_CLASSIC,
   })
   @IsOptional()
-  @IsString()
-  font?: string;
+  @IsEnum(FontType)
+  font?: FontType;
 
   @ApiPropertyOptional({
     description:
-      'Updated pages array or JSON string of pages [{ pageNumber, text, imageUrl }]',
+      'Updated pages array or JSON string of pages [{ pageNumber, text }]',
   })
   @IsOptional()
   pages?: any;

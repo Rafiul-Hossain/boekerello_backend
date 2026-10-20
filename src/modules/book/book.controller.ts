@@ -2,7 +2,6 @@ import {
   Controller,
   Post,
   Get,
-  Put,
   Patch,
   Param,
   Body,
@@ -23,6 +22,7 @@ import {
   ApiBody,
   ApiOperation,
 } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
 import { BookService } from './book.service';
 import { PaymentsService } from '../payments/payments.service';
 import { UpdateBookDto } from './dto/update-book.dto';
@@ -169,6 +169,7 @@ export class BookController {
   }
 
   @Get()
+  @SkipThrottle()
   @ApiBearerAuth('access-token')
   @ApiOperation({
     summary: 'Get books: all books for Admin, own books for User',
@@ -179,6 +180,7 @@ export class BookController {
   }
 
   @Get(':id')
+  @SkipThrottle()
   @ApiBearerAuth('access-token')
   @ApiOperation({
     summary: 'Get one book by id (also used to poll generation status)',
@@ -188,7 +190,6 @@ export class BookController {
     return { message: 'Book fetched successfully', data: book };
   }
 
-  @Put(':id')
   @Patch(':id')
   @ApiBearerAuth('access-token')
   @ApiOperation({
@@ -260,16 +261,53 @@ export class BookController {
   @Post(':id/retry')
   @ApiBearerAuth('access-token')
   @ApiOperation({
-    summary: 'Retry AI generation for a paid book that failed or got stuck',
+    summary:
+      'Retry AI generation for a paid book that failed (supports optional updated wizard data / replacement photos without extra payment)',
   })
+  @ApiConsumes('multipart/form-data', 'application/json')
+  @UseInterceptors(
+    FileFieldsInterceptor(
+      [
+        { name: 'characterPhotos', maxCount: 5 },
+        { name: 'voiceRecording', maxCount: 1 },
+      ],
+      {
+        storage: createDiskStorage('images'),
+        limits: { fileSize: FILE_SIZE_LIMITS.audio },
+        fileFilter: (_req, file, cb) => {
+          const ok =
+            (file.fieldname === 'characterPhotos' &&
+              file.mimetype.startsWith('image/')) ||
+            (file.fieldname === 'voiceRecording' &&
+              file.mimetype.startsWith('audio/'));
+          cb(
+            ok
+              ? null
+              : new BadRequestException(
+                  `Invalid file type for ${file.fieldname}`,
+                ),
+            ok,
+          );
+        },
+      },
+    ),
+  )
   async retry(
     @CurrentUser() user: { _id: string; role: RoleType },
     @Param('id') id: string,
+    @Body('data') data?: string,
+    @UploadedFiles()
+    files?: {
+      characterPhotos?: Express.Multer.File[];
+      voiceRecording?: Express.Multer.File[];
+    },
   ) {
     const book = await this.bookService.retryGeneration(
       id,
       user._id,
       user.role,
+      data,
+      files,
     );
     return {
       message:
