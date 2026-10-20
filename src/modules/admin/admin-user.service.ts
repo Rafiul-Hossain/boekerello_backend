@@ -87,7 +87,10 @@ export class AdminUserService {
     const [books, orders, printOrderCount] = await Promise.all([
       this.bookModel
         .find({ owner: userId, status: BookStatus.COMPLETED })
-        .select('coverImageUrl theme createdAt'),
+        .select(
+          'title coverImageUrl theme subject ageCategory language font illustrationStyle creatorName foreword backCoverText titlePosition pages status retryCount createdAt',
+        )
+        .sort({ createdAt: -1 }),
       this.printOrderModel
         .find({
           user: userId,
