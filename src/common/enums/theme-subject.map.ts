@@ -92,6 +92,9 @@ export const THEME_SUBJECT_MAP: Record<ThemeType, SubjectType[]> = {
     SubjectType.EID_AL_ADHA,
     SubjectType.HANUKKAH,
     SubjectType.ST_PATRICKS_DAY,
+    SubjectType.MOTHERS_DAY,
+    SubjectType.FATHERS_DAY,
+    SubjectType.GRANDPARENTS_DAY,
   ],
   [ThemeType.FAMILY_AND_EVENTS]: [
     SubjectType.GRANDPARENTS_DAY,
@@ -110,7 +113,7 @@ export const THEME_SUBJECT_MAP: Record<ThemeType, SubjectType[]> = {
     SubjectType.HOLIDAY,
   ],
   [ThemeType.EDUCATIONAL_AND_DEVELOPMENT]: [
-    SubjectType.LEARNING_TO_RIDE_A_BIKE,
+    SubjectType.LEARNING_TO_WALK,
     SubjectType.PACIFIER_WEANING,
     SubjectType.TOOTHBRUSHING,
     SubjectType.TIDYING_UP,
@@ -123,7 +126,7 @@ export const THEME_SUBJECT_MAP: Record<ThemeType, SubjectType[]> = {
     SubjectType.POTTY_TRAINING,
     SubjectType.STOPPING_THUMB_SUCKING,
     SubjectType.BODY_PARTS,
-    SubjectType.LEARNING_TO_WRITE,
+    SubjectType.LEARNING_TO_RIDE_A_BIKE,
     SubjectType.LEARNING_TO_COUNT,
     SubjectType.ALPHABET,
     SubjectType.FIRST_WORDS,
