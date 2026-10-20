@@ -21,6 +21,10 @@ import { RoleType } from '../../common/enums/role.enum';
 import { THEME_SUBJECT_MAP } from '../../common/enums/theme-subject.map';
 import { PRICING } from '../../common/constants/pricing.constant';
 import { User, UserDocument } from '../auth/schemas/user.schema';
+import {
+  PrintOrder,
+  PrintOrderDocument,
+} from '../print-order/schemas/print-order.schema';
 import { UserStatus } from '../../common/enums/user-status.enum';
 import { FILE_SIZE_LIMITS } from '../../common/utils/multer.util';
 
@@ -37,6 +41,8 @@ export class BookService {
   constructor(
     @InjectModel(Book.name) private readonly bookModel: Model<BookDocument>,
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
+    @InjectModel(PrintOrder.name)
+    private readonly printOrderModel: Model<PrintOrderDocument>,
     private readonly cloudinaryService: CloudinaryService,
     private readonly configService: ConfigService,
   ) {}
@@ -212,8 +218,11 @@ export class BookService {
       if (errData?.error?.code === 'image_quality_rejected') {
         book.failureType = 'IMAGE_QUALITY';
         book.failureMessage =
-          errData.error.message ||
-          'Generated illustrations did not meet visual quality and consistency checks.';
+          'Generated illustrations did not meet visual quality and consistency checks. Please try again.';
+      } else if (err.message?.includes('Illustrations missing')) {
+        book.failureType = 'IMAGE_QUALITY';
+        book.failureMessage =
+          'Some of the illustrations could not be created. Please try again.';
       } else if (
         err.message?.includes('moderation') ||
         errData?.moderation ||
@@ -247,9 +256,19 @@ export class BookService {
 
   /**
    * Allows retrying AI generation for a paid book that is stuck in GENERATING or FAILED.
-   * Capped at 5 retries to prevent infinite costly generation loops.
+   * Capped at 5 retries for regular customers.
+   * Supports optional updated wizard data / replacement photos ("Fix & Retry") with zero extra payment.
    */
-  async retryGeneration(bookId: string, userId: string, role: RoleType) {
+  async retryGeneration(
+    bookId: string,
+    userId: string,
+    role: RoleType,
+    rawData?: string,
+    files?: {
+      characterPhotos?: Express.Multer.File[];
+      voiceRecording?: Express.Multer.File[];
+    },
+  ) {
     const filter =
       role === RoleType.ADMIN
         ? { _id: bookId }
@@ -268,10 +287,19 @@ export class BookService {
     }
 
     const MAX_RETRIES = 5;
-    if ((book.retryCount ?? 0) >= MAX_RETRIES) {
-      throw new BadRequestException(
-        `Maximum retry limit (${MAX_RETRIES}) reached for this book. Please contact support for assistance or a refund.`,
-      );
+    const isAdmin = role === RoleType.ADMIN;
+
+    if (!isAdmin) {
+      if (book.failureType === 'CONTENT_MODERATION' && !rawData) {
+        throw new BadRequestException(
+          'This story was flagged by our content check, so retrying without changes will not help. Please update the story details or contact support.',
+        );
+      }
+      if ((book.retryCount ?? 0) >= MAX_RETRIES) {
+        throw new BadRequestException(
+          `Maximum retry limit (${MAX_RETRIES}) reached for this book. Please contact support for assistance or a refund.`,
+        );
+      }
     }
 
     // A running generation can take a long time. Treat GENERATING as stuck
@@ -286,6 +314,70 @@ export class BookService {
       }
     }
 
+    // If user provided updated data / form fields from the "Fix & Retry" wizard:
+    if (rawData) {
+      const dto = await this.validateDto(rawData);
+      this.assertCharacterFieldsMatchType(dto);
+
+      if (!THEME_SUBJECT_MAP[dto.theme]?.includes(dto.subject)) {
+        throw new UnprocessableEntityException(
+          `Subject "${dto.subject}" is not valid for theme "${dto.theme}".`,
+        );
+      }
+
+      book.ageCategory = dto.ageCategory;
+      book.theme = dto.theme;
+      book.subject = dto.subject;
+      book.specialMessage = dto.specialMessage;
+      book.illustrationStyle = dto.illustrationStyle;
+      book.font = dto.font;
+      book.specialEvent = dto.specialEvent;
+      book.foreword = dto.foreword;
+      book.creatorName = dto.creatorName;
+      book.language = dto.language;
+
+      const photos = files?.characterPhotos ?? [];
+      const ownerId = book.owner.toString();
+
+      const characters = await Promise.all(
+        dto.characters.map(async (char, index) => {
+          const file = photos[index];
+          if (file) {
+            const uploaded = await this.cloudinaryService.upload(
+              file.path,
+              `character-${ownerId}-${Date.now()}-${index}`,
+              `storybook/characters/${ownerId}`,
+            );
+            return {
+              ...char,
+              photoUrl: uploaded.url,
+              photoPublicId: uploaded.publicId,
+            };
+          }
+          // Preserve previously uploaded photo if not replaced
+          const existingPhoto = book.characters?.[index]?.photoUrl;
+          const existingPublicId = book.characters?.[index]?.photoPublicId;
+          return {
+            ...char,
+            photoUrl: (char as any).photoUrl || existingPhoto,
+            photoPublicId: existingPublicId,
+          };
+        }),
+      );
+      book.characters = characters as any;
+
+      const voiceFile = files?.voiceRecording?.[0];
+      if (voiceFile) {
+        const uploaded = await this.cloudinaryService.upload(
+          voiceFile.path,
+          `voice-${ownerId}-${Date.now()}`,
+          `storybook/voice/${ownerId}`,
+        );
+        book.voiceRecordingUrl = uploaded.url;
+        book.voiceRecordingPublicId = uploaded.publicId;
+      }
+    }
+
     // Atomic claim: if two retries arrive together, only one gets the book
     const claimed = await this.bookModel.findOneAndUpdate(
       {
@@ -294,8 +386,27 @@ export class BookService {
         updatedAt: (book as any).updatedAt,
       },
       {
-        $set: { status: BookStatus.GENERATING },
-        $inc: { retryCount: 1 },
+        $set: {
+          status: BookStatus.GENERATING,
+          ...(rawData
+            ? {
+                ageCategory: book.ageCategory,
+                theme: book.theme,
+                subject: book.subject,
+                specialMessage: book.specialMessage,
+                illustrationStyle: book.illustrationStyle,
+                font: book.font,
+                specialEvent: book.specialEvent,
+                foreword: book.foreword,
+                creatorName: book.creatorName,
+                language: book.language,
+                characters: book.characters,
+                voiceRecordingUrl: book.voiceRecordingUrl,
+                voiceRecordingPublicId: book.voiceRecordingPublicId,
+              }
+            : {}),
+        },
+        $inc: { retryCount: isAdmin ? 0 : 1 },
         $unset: {
           generationError: 1,
           failureType: 1,
@@ -546,6 +657,15 @@ export class BookService {
       })
       .sort((a, b) => a.pageNumber - b.pageNumber);
 
+    const missingImages = pages
+      .filter((p) => !p.imageUrl)
+      .map((p) => p.pageNumber);
+    if (missingImages.length) {
+      throw new Error(
+        `Illustrations missing for page(s): ${missingImages.join(', ')}`,
+      );
+    }
+
     return {
       title: raw.pages?.title ?? raw.storyPlan?.title,
       pages,
@@ -555,10 +675,12 @@ export class BookService {
   }
 
   async findOne(id: string, ownerId: string) {
-    const book = await this.bookModel.findOne({
-      _id: id,
-      owner: String(ownerId),
-    });
+    const book = await this.bookModel
+      .findOne({
+        _id: id,
+        owner: String(ownerId),
+      })
+      .select('-generationError');
     if (!book) throw new BadRequestException('Book not found');
     return book;
   }
@@ -582,6 +704,16 @@ export class BookService {
       throw new BadRequestException('Only completed books can be edited');
     }
 
+    const printed = await this.printOrderModel.exists({
+      book: book._id,
+      paidAt: { $exists: true },
+    });
+    if (printed) {
+      throw new BadRequestException(
+        'This book can no longer be edited because a hardcopy has been ordered',
+      );
+    }
+
     // If new cover photo was uploaded via multipart/form-data
     if (coverImageFile) {
       const uploaded = await this.cloudinaryService.upload(
@@ -600,17 +732,34 @@ export class BookService {
     if (dto.font !== undefined) book.font = dto.font as any;
 
     if (dto.pages) {
-      let pagesArray = dto.pages;
-      if (typeof pagesArray === 'string') {
+      let pagesInput: any = dto.pages;
+      if (typeof pagesInput === 'string') {
         try {
-          pagesArray = JSON.parse(pagesArray);
+          pagesInput = JSON.parse(pagesInput);
         } catch {
           throw new BadRequestException('`pages` field must be valid JSON');
         }
       }
-      if (Array.isArray(pagesArray)) {
-        book.pages = pagesArray as any;
+      if (!Array.isArray(pagesInput)) {
+        throw new BadRequestException('`pages` must be an array');
       }
+      for (const edit of pagesInput) {
+        const page = book.pages.find(
+          (p) => p.pageNumber === Number(edit.pageNumber),
+        );
+        if (!page) {
+          throw new BadRequestException(
+            `Page ${edit.pageNumber} does not exist`,
+          );
+        }
+        if (typeof edit.text !== 'string' || !edit.text.trim()) {
+          throw new BadRequestException(
+            `Page ${edit.pageNumber} text cannot be empty`,
+          );
+        }
+        page.text = edit.text;
+      }
+      book.markModified('pages');
     }
 
     await book.save();
@@ -618,8 +767,12 @@ export class BookService {
   }
 
   async findAllForUser(userId: string, role: RoleType) {
-    const filter = role === RoleType.ADMIN ? {} : { owner: String(userId) };
-    return this.bookModel.find(filter).sort({ createdAt: -1 });
+    const isAdmin = role === RoleType.ADMIN;
+    const query = this.bookModel
+      .find(isAdmin ? {} : { owner: String(userId) })
+      .sort({ createdAt: -1 });
+    if (!isAdmin) query.select('-generationError -pages');
+    return query;
   }
 
   private async validateDto(rawData: unknown): Promise<CreateBookDto> {
