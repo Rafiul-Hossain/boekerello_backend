@@ -27,6 +27,9 @@ import {
 } from '../print-order/schemas/print-order.schema';
 import { UserStatus } from '../../common/enums/user-status.enum';
 import { FILE_SIZE_LIMITS } from '../../common/utils/multer.util';
+import { PdfGenerationService } from './pdf-generation.service';
+
+const PDF_LAYOUT_VERSION = 10;
 
 interface AiBookResult {
   title?: string;
@@ -45,6 +48,7 @@ export class BookService {
     private readonly printOrderModel: Model<PrintOrderDocument>,
     private readonly cloudinaryService: CloudinaryService,
     private readonly configService: ConfigService,
+    private readonly pdfGenerationService: PdfGenerationService,
   ) {}
 
   async create(
@@ -685,6 +689,58 @@ export class BookService {
     return book;
   }
 
+  async getPdfDownload(bookId: string, ownerId: string) {
+    const book = await this.bookModel.findOne({
+      _id: bookId,
+      owner: String(ownerId),
+    });
+    if (!book) throw new BadRequestException('Book not found');
+    if (book.status !== BookStatus.COMPLETED) {
+      throw new BadRequestException(
+        'Your book is still being generated and cannot be downloaded yet.',
+      );
+    }
+
+    if (book.pdfUrl && book.pdfVersion === PDF_LAYOUT_VERSION) {
+      try {
+        const existingPdf = await axios.get<ArrayBuffer>(book.pdfUrl, {
+          responseType: 'arraybuffer',
+          timeout: 45_000,
+          maxContentLength: 100 * 1024 * 1024,
+        });
+        return {
+          buffer: Buffer.from(existingPdf.data),
+          fileName: this.getPdfFileName(book.title),
+        };
+      } catch (error) {
+        this.logger.warn(
+          `Stored PDF for book ${bookId} could not be read; regenerating it. ${error instanceof Error ? error.message : ''}`,
+        );
+      }
+    }
+
+    const buffer = await this.pdfGenerationService.create(book);
+    try {
+      const uploaded = await this.cloudinaryService.uploadBuffer(
+        buffer,
+        `book-${book._id.toString()}`,
+        `storybook/pdfs/${ownerId}`,
+        'raw',
+        'pdf',
+      );
+      book.pdfUrl = uploaded.url;
+      book.pdfVersion = PDF_LAYOUT_VERSION;
+      await book.save();
+    } catch (error) {
+      // Caching is optional: the requested, freshly generated PDF must still download.
+      this.logger.warn(
+        `PDF cache upload skipped for book ${bookId}. ${error instanceof Error ? error.message : ''}`,
+      );
+    }
+
+    return { buffer, fileName: this.getPdfFileName(book.title) };
+  }
+
   /**
    * Customer: update/edit their completed book (author, title, position, preface, font, cover photo, pages)
    */
@@ -713,6 +769,17 @@ export class BookService {
         'This book can no longer be edited because a hardcopy has been ordered',
       );
     }
+
+    const shouldRegeneratePdf = Boolean(
+      coverImageFile ||
+      dto.title !== undefined ||
+      dto.titlePosition !== undefined ||
+      dto.creatorName !== undefined ||
+      dto.backCoverText !== undefined ||
+      dto.foreword !== undefined ||
+      dto.font !== undefined ||
+      dto.pages !== undefined,
+    );
 
     // If new cover photo was uploaded via multipart/form-data
     if (coverImageFile) {
@@ -762,6 +829,12 @@ export class BookService {
       book.markModified('pages');
     }
 
+    if (shouldRegeneratePdf) {
+      // The next download creates a fresh PDF from the edited book.
+      book.pdfUrl = undefined;
+      book.pdfVersion = undefined;
+    }
+
     await book.save();
     return book;
   }
@@ -773,6 +846,13 @@ export class BookService {
       .sort({ createdAt: -1 });
     if (!isAdmin) query.select('-generationError -pages');
     return query;
+  }
+
+  private getPdfFileName(title?: string) {
+    const normalized = (title || 'personalized-storybook')
+      .replace(/[^a-zA-Z0-9_-]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    return `${normalized || 'personalized-storybook'}.pdf`;
   }
 
   private async validateDto(rawData: unknown): Promise<CreateBookDto> {

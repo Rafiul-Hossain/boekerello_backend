@@ -10,6 +10,7 @@ import {
   PrintOrderSchema,
 } from '../print-order/schemas/print-order.schema';
 import { PaymentsModule } from '../payments/payments.module';
+import { PdfGenerationService } from './pdf-generation.service';
 
 @Module({
   imports: [
@@ -22,7 +23,7 @@ import { PaymentsModule } from '../payments/payments.module';
     forwardRef(() => PaymentsModule),
   ],
   controllers: [BookController],
-  providers: [BookService],
+  providers: [BookService, PdfGenerationService],
   exports: [BookService],
 })
 export class BookModule {}
