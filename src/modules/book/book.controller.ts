@@ -10,7 +10,10 @@ import {
   UploadedFile,
   Logger,
   BadRequestException,
+  Res,
+  StreamableFile,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import {
   FileFieldsInterceptor,
   FileInterceptor,
@@ -177,6 +180,31 @@ export class BookController {
   async findAll(@CurrentUser() user: { _id: string; role: RoleType }) {
     const books = await this.bookService.findAllForUser(user._id, user.role);
     return { message: 'Books fetched successfully', data: books };
+  }
+
+  @Get(':id/download')
+  @SkipThrottle()
+  @ApiBearerAuth('access-token')
+  @ApiOperation({
+    summary:
+      'Download a completed book as a high-quality PDF with original, uncropped illustrations',
+  })
+  async downloadPdf(
+    @CurrentUser('_id') userId: string,
+    @Param('id') id: string,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const { buffer, fileName } = await this.bookService.getPdfDownload(
+      id,
+      userId,
+    );
+    response.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="${fileName}"`,
+      'Content-Length': String(buffer.length),
+      'Cache-Control': 'private, max-age=0, no-store',
+    });
+    return new StreamableFile(buffer);
   }
 
   @Get(':id')

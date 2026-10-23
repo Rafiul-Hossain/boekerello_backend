@@ -40,6 +40,40 @@ export class CloudinaryService implements OnModuleInit {
     return { url: result.secure_url, publicId: result.public_id };
   }
 
+  async uploadBuffer(
+    buffer: Buffer,
+    publicId: string,
+    folder: string,
+    resourceType: 'image' | 'raw' = 'raw',
+    format?: string,
+  ): Promise<{ url: string; publicId: string }> {
+    return new Promise((resolve, reject) => {
+      const stream = cloudinary.uploader.upload_stream(
+        {
+          folder,
+          public_id: publicId,
+          resource_type: resourceType,
+          overwrite: true,
+          ...(format ? { format } : {}),
+        },
+        (error, result) => {
+          if (error || !result) {
+            reject(
+              new Error(
+                error instanceof Error
+                  ? error.message
+                  : 'Cloudinary upload did not return a result',
+              ),
+            );
+            return;
+          }
+          resolve({ url: result.secure_url, publicId: result.public_id });
+        },
+      );
+      stream.end(buffer);
+    });
+  }
+
   async delete(urlOrPublicId: string): Promise<void> {
     if (!urlOrPublicId) return;
 

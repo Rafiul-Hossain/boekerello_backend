@@ -3,6 +3,7 @@ import {
   ExecutionContext,
   Injectable,
   NestInterceptor,
+  StreamableFile,
 } from '@nestjs/common';
 import { Response } from 'express';
 import { Observable } from 'rxjs';
@@ -29,12 +30,18 @@ export class ResponseInterceptor implements NestInterceptor {
   intercept(
     context: ExecutionContext,
     next: CallHandler,
-  ): Observable<ApiResponse> {
+  ): Observable<ApiResponse | StreamableFile> {
     const res = context.switchToHttp().getResponse<Response>();
     const startTime = Date.now();
 
     return next.handle().pipe(
       map((response) => {
+        // Binary/file responses must pass through untouched. Wrapping a
+        // StreamableFile as the normal API JSON shape corrupts downloads.
+        if (response instanceof StreamableFile) {
+          return response;
+        }
+
         const responseTime = `${Date.now() - startTime}ms`;
         const statusCode = res.statusCode;
 
