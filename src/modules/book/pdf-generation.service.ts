@@ -457,6 +457,7 @@ export class PdfGenerationService {
         timeout: 45_000,
         maxContentLength: 25 * 1024 * 1024,
       });
+
       const bytes = Buffer.from(response.data);
       const isPng =
         bytes.length >= 8 &&
