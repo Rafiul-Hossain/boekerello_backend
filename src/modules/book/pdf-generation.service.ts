@@ -92,7 +92,11 @@ export class PdfGenerationService {
     );
     this.drawCoverCredit(coverPage, book.creatorName, bodyFont);
 
-    for (const storyPage of book.pages) {
+    const pagesToRender = book.pages.some((p) => p.kind === 'story')
+      ? book.pages.filter((p) => p.kind === 'story')
+      : book.pages;
+
+    for (const storyPage of pagesToRender) {
       const page = pdf.addPage([STORY_SPREAD_WIDTH, A4_HEIGHT]);
       const palette =
         STORY_PALETTES[(storyPage.pageNumber - 1) % STORY_PALETTES.length];
