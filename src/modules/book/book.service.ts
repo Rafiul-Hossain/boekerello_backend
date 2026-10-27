@@ -33,8 +33,16 @@ const PDF_LAYOUT_VERSION = 10;
 
 interface AiBookResult {
   title?: string;
-  pages: { pageNumber: number; text: string; imageUrl?: string }[];
+  pages: {
+    pageNumber: number;
+    text: string;
+    imageUrl?: string;
+    kind?: string;
+    storyPageNumber?: number;
+    title?: string;
+  }[];
   coverImageUrl?: string;
+  backCoverText?: string;
 }
 
 @Injectable()
@@ -197,8 +205,11 @@ export class BookService {
       const generated = await this.callAiGeneration(book);
 
       book.title = generated.title;
-      book.pages = generated.pages;
-      book.coverImageUrl = generated.coverImageUrl;
+      book.pages = generated.pages as any;
+      if (generated.coverImageUrl) book.coverImageUrl = generated.coverImageUrl;
+      if (generated.backCoverText && !book.backCoverText) {
+        book.backCoverText = generated.backCoverText;
+      }
       book.status = BookStatus.COMPLETED;
       book.generationError = undefined;
       book.failureType = undefined;
@@ -219,10 +230,14 @@ export class BookService {
       book.generationError = rawErrorMsg;
 
       // Classify error type and user-friendly explanation
-      if (errData?.error?.code === 'image_quality_rejected') {
+      if (
+        errData?.error?.code === 'image_quality_rejected' ||
+        errData?.error?.code === 'story_quality_rejected'
+      ) {
         book.failureType = 'IMAGE_QUALITY';
         book.failureMessage =
-          'Generated illustrations did not meet visual quality and consistency checks. Please try again.';
+          errData?.error?.message ||
+          'Generated story or illustrations did not meet visual quality checks. Please try again.';
       } else if (err.message?.includes('Illustrations missing')) {
         book.failureType = 'IMAGE_QUALITY';
         book.failureMessage =
@@ -235,6 +250,10 @@ export class BookService {
         book.failureType = 'CONTENT_MODERATION';
         book.failureMessage =
           'Story content was flagged by the content moderation filter.';
+      } else if (errData?.error?.code === 'invalid_provider_response') {
+        book.failureType = 'SERVER_ERROR';
+        book.failureMessage =
+          'The AI story planner produced an incomplete chapter outline. Please retry generation.';
       } else if (
         status === 504 ||
         err.code === 'ECONNABORTED' ||
@@ -515,14 +534,29 @@ export class BookService {
     }
     this.logger.log(`[AI Generation] Target AI endpoint: ${url}`);
 
-    // Build storyIdea combining subject, specialMessage, foreword, and specialEvent
-    const storyIdeaParts = [
-      book.subject ? `Subject: ${book.subject}` : null,
-      book.specialMessage ? `Special message: ${book.specialMessage}` : null,
-      book.specialEvent ? `Special event: ${book.specialEvent}` : null,
-      book.foreword ? `Foreword: ${book.foreword}` : null,
-    ].filter(Boolean);
-    const storyIdea = storyIdeaParts.length ? storyIdeaParts.join('. ') : null;
+    // Build a rich, descriptive storyIdea that explicitly guides the AI model to span 13 pages
+    const cleanEnum = (val?: string) =>
+      val ? val.replace(/_/g, ' ').toLowerCase() : '';
+
+    const subjectStr = cleanEnum(book.subject);
+    const themeStr = cleanEnum(book.theme);
+    const messageStr = cleanEnum(book.specialMessage);
+    const primaryChar = book.characters[0];
+    const charName = primaryChar?.name || 'the main character';
+
+    let narrativeIdea = `A full 13-page children's story about ${charName}'s adventure focused on ${subjectStr || themeStr || 'an adventure'}`;
+    if (messageStr) {
+      narrativeIdea += `, learning about the importance of ${messageStr}`;
+    }
+    if (book.foreword) {
+      narrativeIdea += `. Background: ${book.foreword}`;
+    }
+    if (book.specialEvent) {
+      narrativeIdea += `. Special event: ${cleanEnum(book.specialEvent)}`;
+    }
+    narrativeIdea += `. Ensure a rich storyline that develops across exactly 13 story pages.`;
+
+    const storyIdea = narrativeIdea;
 
     const characters = book.characters.map((c, i) => {
       const isPerson = c.type === CharacterType.PERSON;
@@ -573,14 +607,11 @@ export class BookService {
         ? `Created with love by ${book.creatorName}`
         : null,
       characters,
-      pageCount: null,
+      pageCount: 13,
     };
 
-    const FormData = require('form-data');
-    const form = new FormData();
-    form.append('data', JSON.stringify(storyPayload));
-
-    // Character photos, matching OpenAPI field 'characterPhotos'
+    // Buffer character photos in memory so retries do not re-fetch from Cloudinary
+    const photoBuffers: { buffer: Buffer; filename: string; contentType: string }[] = [];
     for (let i = 0; i < book.characters.length; i++) {
       const photoUrl = book.characters[i].photoUrl;
       if (!photoUrl) continue;
@@ -591,13 +622,15 @@ export class BookService {
       const img = await axios.get(photoUrl, { responseType: 'arraybuffer' });
       const contentType = String(img.headers['content-type'] ?? 'image/jpeg');
       const ext = contentType.split('/')[1]?.split(';')[0] || 'jpg';
-      form.append('characterPhotos', Buffer.from(img.data), {
+      photoBuffers.push({
+        buffer: Buffer.from(img.data),
         filename: `character-${i + 1}.${ext}`,
         contentType,
       });
     }
 
-    // Optional voice recording, matching OpenAPI field 'voiceRecording'
+    // Buffer optional voice recording in memory
+    let voiceBuffer: { buffer: Buffer; filename: string; contentType: string } | null = null;
     if (book.voiceRecordingUrl) {
       this.logger.log(
         `[AI Generation] Fetching voice recording from Cloudinary: ${book.voiceRecordingUrl}`,
@@ -607,26 +640,66 @@ export class BookService {
       });
       const contentType = String(audio.headers['content-type'] ?? 'audio/mpeg');
       const ext = contentType.split('/')[1]?.split(';')[0] || 'mp3';
-      form.append('voiceRecording', Buffer.from(audio.data), {
+      voiceBuffer = {
+        buffer: Buffer.from(audio.data),
         filename: `story-audio.${ext}`,
         contentType,
-      });
+      };
     }
 
-    this.logger.log(
-      `[AI Generation] Sending POST request with payload and images to AI team API (${url})...`,
-    );
-    const response = await axios.post(url, form, {
-      headers: {
-        ...form.getHeaders(),
-        ...(this.configService.get<string>('ai.apiKey')
-          ? {
-              Authorization: `Bearer ${this.configService.get<string>('ai.apiKey')}`,
-            }
-          : {}),
-      },
-      timeout: 20 * 60_000, // their illustrations take about 2 minutes per page
-    });
+    const FormData = require('form-data');
+    const buildFormData = () => {
+      const form = new FormData();
+      form.append('data', JSON.stringify(storyPayload));
+      for (const p of photoBuffers) {
+        form.append('characterPhotos', p.buffer, {
+          filename: p.filename,
+          contentType: p.contentType,
+        });
+      }
+      if (voiceBuffer) {
+        form.append('voiceRecording', voiceBuffer.buffer, {
+          filename: voiceBuffer.filename,
+          contentType: voiceBuffer.contentType,
+        });
+      }
+      return form;
+    };
+
+    // If AI server aborts on story planning due to LLM non-determinism (e.g. 9 or 11 pages instead of 13),
+    // retry automatically up to 2 times without failing the user.
+    const maxAttempts = 2;
+    let response: any;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const form = buildFormData();
+      this.logger.log(
+        `[AI Generation] (Attempt ${attempt}/${maxAttempts}) Sending POST request with payload and images to AI team API (${url})...`,
+      );
+      try {
+        response = await axios.post(url, form, {
+          headers: {
+            ...form.getHeaders(),
+            ...(this.configService.get<string>('ai.apiKey')
+              ? {
+                  Authorization: `Bearer ${this.configService.get<string>('ai.apiKey')}`,
+                }
+              : {}),
+          },
+          timeout: 20 * 60_000, // illustrations take about 2 minutes per page
+        });
+        break; // Successful response received from AI server
+      } catch (err: any) {
+        const isPlanMismatch =
+          err.response?.data?.error?.code === 'invalid_provider_response';
+        if (isPlanMismatch && attempt < maxAttempts) {
+          this.logger.warn(
+            `[AI Generation] AI server returned invalid story plan on attempt ${attempt} (${err.response?.data?.error?.message}). Retrying immediately...`,
+          );
+          continue;
+        }
+        throw err;
+      }
+    }
 
     this.logger.log(
       `[AI Generation] Received response from AI API. Status: ${response.status}`,
@@ -641,6 +714,57 @@ export class BookService {
       throw new Error(`AI moderation rejected the story: ${reasons}`);
     }
 
+    const title =
+      raw.pages?.title ??
+      raw.storyPlan?.title ??
+      raw.bookPages?.[0]?.title ??
+      'Personalized Story';
+
+    // 1. If AI returns the complete 16-page book layout in raw.bookPages
+    if (
+      raw?.bookPages &&
+      Array.isArray(raw.bookPages) &&
+      raw.bookPages.length > 0
+    ) {
+      const pages = raw.bookPages
+        .map((p: any) => ({
+          pageNumber: p.pageNumber,
+          text: p.text || (p.kind === 'cover' ? p.title || '' : ''),
+          imageUrl: p.imageUrl || undefined,
+          kind: p.kind,
+          storyPageNumber: p.storyPageNumber ?? undefined,
+          title: p.title ?? undefined,
+        }))
+        .sort((a: any, b: any) => a.pageNumber - b.pageNumber);
+
+      // Verify that all story pages have completed illustrations
+      const missingStoryImages = pages
+        .filter((p: any) => p.kind === 'story' && !p.imageUrl)
+        .map((p: any) => p.pageNumber);
+      if (missingStoryImages.length) {
+        throw new Error(
+          `Illustrations missing for story page(s): ${missingStoryImages.join(', ')}`,
+        );
+      }
+
+      const coverImageUrl =
+        raw.specialPages?.cover?.imageUrl ||
+        raw.bookPages.find((p: any) => p.kind === 'cover')?.imageUrl ||
+        pages[0]?.imageUrl;
+
+      const backCoverText =
+        raw.specialPages?.backCover?.text ||
+        raw.bookPages.find((p: any) => p.kind === 'finalMessage')?.text;
+
+      return {
+        title,
+        pages,
+        coverImageUrl,
+        backCoverText,
+      };
+    }
+
+    // 2. Fallback for older responses without bookPages
     const textPages: any[] = raw?.pages?.pages ?? [];
     const images: any[] = raw?.images ?? [];
 
@@ -649,9 +773,9 @@ export class BookService {
     }
 
     const pages = textPages
-      .map((p) => {
+      .map((p: any) => {
         const image = images.find(
-          (i) => i.pageNumber === p.pageNumber && i.status === 'completed',
+          (i: any) => i.pageNumber === p.pageNumber && i.status === 'completed',
         );
         return {
           pageNumber: p.pageNumber,
@@ -659,22 +783,27 @@ export class BookService {
           imageUrl: image?.imageUrl,
         };
       })
-      .sort((a, b) => a.pageNumber - b.pageNumber);
+      .sort((a: any, b: any) => a.pageNumber - b.pageNumber);
 
     const missingImages = pages
-      .filter((p) => !p.imageUrl)
-      .map((p) => p.pageNumber);
+      .filter((p: any) => !p.imageUrl)
+      .map((p: any) => p.pageNumber);
     if (missingImages.length) {
       throw new Error(
         `Illustrations missing for page(s): ${missingImages.join(', ')}`,
       );
     }
 
+    const coverImageUrl =
+      raw.specialPages?.cover?.imageUrl || pages[0]?.imageUrl;
+
+    const backCoverText = raw.specialPages?.backCover?.text;
+
     return {
-      title: raw.pages?.title ?? raw.storyPlan?.title,
+      title,
       pages,
-      // ASSUMPTION: the AI response has no cover image, so page 1's illustration stands in as the cover
-      coverImageUrl: pages[0]?.imageUrl,
+      coverImageUrl,
+      backCoverText,
     };
   }
 

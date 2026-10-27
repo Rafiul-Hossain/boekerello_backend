@@ -15,8 +15,11 @@ import { Character, CharacterSchema } from './character.schema';
 @Schema({ _id: false })
 export class GeneratedPage {
   @Prop({ required: true }) pageNumber: number;
-  @Prop({ required: true }) text: string;
+  @Prop({ default: '' }) text: string;
   @Prop() imageUrl?: string;
+  @Prop() kind?: string; // 'cover' | 'welcome' | 'story' | 'finalMessage'
+  @Prop() storyPageNumber?: number;
+  @Prop() title?: string;
 }
 export const GeneratedPageSchema = SchemaFactory.createForClass(GeneratedPage);
 
