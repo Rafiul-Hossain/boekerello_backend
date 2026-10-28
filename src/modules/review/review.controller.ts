@@ -43,15 +43,15 @@ export class ReviewController {
   // ─── Public ────────────────────────────────────────────
   @Public()
   @Get()
-  @ApiOperation({ summary: 'Public: approved reviews (paginated)' })
-  findApproved(@Query() query: GetReviewsQueryDto) {
-    return this.reviewService.findApproved(query);
+  @ApiOperation({ summary: 'Public: visible reviews (paginated)' })
+  findPublic(@Query() query: GetReviewsQueryDto) {
+    return this.reviewService.findPublic(query);
   }
 
   @Public()
   @Get('summary')
   @ApiOperation({
-    summary: 'Public: average rating, total reviews, total books created',
+    summary: 'Public: visible-review rating summary and total books created',
   })
   getSummary() {
     return this.reviewService.getSummary();
