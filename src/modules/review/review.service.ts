@@ -17,6 +17,10 @@ import {
   AdminGetReviewsQueryDto,
 } from './dto/review.dto';
 
+// Full user profile fields including avatar (profileImage), excluding sensitive auth tokens
+export const USER_PROFILE_FIELDS =
+  'name email username dob phone gender role bio address country profileImage multiProfileImage status isVerified language createdAt updatedAt';
+
 @Injectable()
 export class ReviewService {
   constructor(
@@ -26,36 +30,12 @@ export class ReviewService {
     private readonly cloudinaryService: CloudinaryService,
   ) {}
 
-  // ─── Customer: submit a review ─────────────────────────
+  // ─── Customer: submit a global review ─────────────────────────
   async create(
     userId: string,
     dto: CreateReviewDto,
     file?: Express.Multer.File,
   ) {
-    const book = await this.bookModel.findOne({
-      _id: dto.bookId,
-      owner: String(userId),
-    });
-    if (!book) throw new HttpException('Book not found', HttpStatus.NOT_FOUND);
-
-    if (book.status !== BookStatus.COMPLETED) {
-      throw new HttpException(
-        'You can review a book once it has been generated',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-
-    const existing = await this.reviewModel.exists({
-      user: String(userId),
-      book: dto.bookId,
-    });
-    if (existing) {
-      throw new HttpException(
-        'You have already reviewed this book',
-        HttpStatus.CONFLICT,
-      );
-    }
-
     let photoUrl: string | undefined;
     let photoPublicId: string | undefined;
     if (file) {
@@ -68,18 +48,41 @@ export class ReviewService {
       photoPublicId = uploaded.publicId;
     }
 
-    const review = await this.reviewModel.create({
-      user: String(userId),
-      book: dto.bookId,
-      rating: dto.rating,
-      comment: dto.comment,
-      photoUrl,
-      photoPublicId,
-    });
+    // Check if user already has an existing global review
+    let review = await this.reviewModel.findOne({ user: String(userId) });
+
+    if (review) {
+      review.rating = dto.rating;
+      review.comment = dto.comment;
+      if (photoUrl) {
+        if (review.photoPublicId) {
+          await this.cloudinaryService
+            .delete(review.photoPublicId)
+            .catch(() => {});
+        }
+        review.photoUrl = photoUrl;
+        review.photoPublicId = photoPublicId;
+      }
+      review.status = ReviewStatus.PENDING;
+      await review.save();
+    } else {
+      review = await this.reviewModel.create({
+        user: String(userId),
+        rating: dto.rating,
+        comment: dto.comment,
+        photoUrl,
+        photoPublicId,
+        status: ReviewStatus.PENDING,
+      });
+    }
+
+    const populatedReview = await this.reviewModel
+      .findById(review._id)
+      .populate('user', USER_PROFILE_FIELDS);
 
     return {
-      message: 'Review submitted and is waiting for approval',
-      data: review,
+      message: 'Review submitted successfully and is waiting for approval',
+      data: populatedReview,
     };
   }
 
@@ -87,7 +90,7 @@ export class ReviewService {
   async findMine(userId: string) {
     const reviews = await this.reviewModel
       .find({ user: String(userId) })
-      .populate('book', 'title coverImageUrl')
+      .populate('user', USER_PROFILE_FIELDS)
       .sort({ createdAt: -1 });
 
     return { message: 'Your reviews fetched successfully', data: reviews };
@@ -102,9 +105,8 @@ export class ReviewService {
     const total = await this.reviewModel.countDocuments(filter);
     const reviews = await this.reviewModel
       .find(filter)
-      .select('rating comment photoUrl createdAt user book')
-      .populate('user', 'name profileImage')
-      .populate('book', 'title coverImageUrl')
+      .select('rating comment photoUrl createdAt user status')
+      .populate('user', USER_PROFILE_FIELDS)
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
       .limit(limit);
@@ -152,8 +154,7 @@ export class ReviewService {
     const total = await this.reviewModel.countDocuments(filter);
     const reviews = await this.reviewModel
       .find(filter)
-      .populate('user', 'name email profileImage')
-      .populate('book', 'title coverImageUrl')
+      .populate('user', USER_PROFILE_FIELDS)
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
       .limit(limit);
@@ -170,11 +171,9 @@ export class ReviewService {
 
   // ─── Admin: approve / reject ───────────────────────────
   async adminUpdateStatus(id: string, status: ReviewStatus) {
-    const review = await this.reviewModel.findByIdAndUpdate(
-      id,
-      { status },
-      { new: true },
-    );
+    const review = await this.reviewModel
+      .findByIdAndUpdate(id, { status }, { new: true })
+      .populate('user', USER_PROFILE_FIELDS);
     if (!review)
       throw new HttpException('Review not found', HttpStatus.NOT_FOUND);
     return { message: 'Review status updated successfully', data: review };
@@ -187,7 +186,7 @@ export class ReviewService {
       throw new HttpException('Review not found', HttpStatus.NOT_FOUND);
 
     if (review.photoPublicId) {
-      await this.cloudinaryService.delete(review.photoPublicId);
+      await this.cloudinaryService.delete(review.photoPublicId).catch(() => {});
     }
     return { message: 'Review deleted successfully', data: null };
   }

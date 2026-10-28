@@ -9,8 +9,8 @@ export class Review {
   @Prop({ type: Types.ObjectId, ref: 'User', required: true, index: true })
   user: Types.ObjectId;
 
-  @Prop({ type: Types.ObjectId, ref: 'Book', required: true })
-  book: Types.ObjectId;
+  @Prop({ type: Types.ObjectId, ref: 'Book', required: false, default: null })
+  book?: Types.ObjectId;
 
   @Prop({ required: true, min: 1, max: 5 })
   rating: number;
@@ -35,5 +35,5 @@ export class Review {
 
 export const ReviewSchema = SchemaFactory.createForClass(Review);
 
-// One review per user per book
-ReviewSchema.index({ user: 1, book: 1 }, { unique: true });
+// Index user for fast lookup of a user's global review
+ReviewSchema.index({ user: 1 });

@@ -70,15 +70,14 @@ export class ReviewController {
   @Post()
   @ApiBearerAuth('access-token')
   @ApiOperation({
-    summary: 'Customer: review a completed book (optional photo)',
+    summary: 'Customer: submit a global review (optional photo)',
   })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {
       type: 'object',
-      required: ['bookId', 'rating', 'comment'],
+      required: ['rating', 'comment'],
       properties: {
-        bookId: { type: 'string' },
         rating: { type: 'number', minimum: 1, maximum: 5 },
         comment: { type: 'string' },
         photo: { type: 'string', format: 'binary' },
