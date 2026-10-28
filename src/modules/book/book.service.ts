@@ -29,7 +29,7 @@ import { UserStatus } from '../../common/enums/user-status.enum';
 import { FILE_SIZE_LIMITS } from '../../common/utils/multer.util';
 import { PdfGenerationService } from './pdf-generation.service';
 
-const PDF_LAYOUT_VERSION = 13;
+const PDF_LAYOUT_VERSION = 16;
 
 interface AiBookResult {
   title?: string;

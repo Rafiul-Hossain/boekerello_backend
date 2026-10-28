@@ -20,8 +20,11 @@ import { BookDocument, GeneratedPage } from './schemas/book.schema';
 const A4_WIDTH = 612.283;
 const A4_HEIGHT = 858.898;
 const STORY_SPREAD_WIDTH = A4_WIDTH * 2;
-const PAPER = '#FFFCF6';
+const PAPER = '#FFFEFC';
+const TEXT_PANEL_PAPER = '#FFFCF8';
 const INK = '#242124';
+const BOEKERELLO = 'Boekerello';
+const FOUR_PARAGRAPH_STORY_PAGES = new Set([3, 6, 9, 12]);
 
 type PdfPage = ReturnType<PDFDocument['addPage']>;
 
@@ -39,8 +42,8 @@ export class PdfGenerationService {
 
     const pdf = await PDFDocument.create();
     pdf.setTitle(book.title || 'Personalized Storybook');
-    pdf.setAuthor(book.creatorName || 'Bookerello');
-    pdf.setCreator('Bookerello');
+    pdf.setAuthor(book.creatorName || BOEKERELLO);
+    pdf.setCreator(BOEKERELLO);
     pdf.setSubject('Personalized children’s storybook');
 
     const bodyFont = await pdf.embedFont(StandardFonts.Helvetica);
@@ -54,9 +57,9 @@ export class PdfGenerationService {
       book.coverImageUrl || this.getCoverPage(book)?.imageUrl || storyPages[0]?.imageUrl,
     );
     if (coverImage) this.drawImageCover(cover, coverImage, 0, 0, A4_WIDTH, A4_HEIGHT);
-    else this.drawDecoratedBackground(cover);
+    else this.drawPlayfulBackground(cover);
     this.drawCoverTitle(cover, book.title || 'Your Magical Storybook', coverFont);
-    this.drawBrandLogo(cover, (A4_WIDTH - 172) / 2, 56, titleFont, 1.12, true);
+    this.drawBoekerelloLogo(cover, (A4_WIDTH - 172) / 2, 56, titleFont, 1.12);
 
     // Page 2: a text-only double-page welcome/dedication spread.
     const welcome = pdf.addPage([STORY_SPREAD_WIDTH, A4_HEIGHT]);
@@ -67,7 +70,7 @@ export class PdfGenerationService {
       const storyPage = storyPages[index];
       const page = pdf.addPage([STORY_SPREAD_WIDTH, A4_HEIGHT]);
       const imageOnLeft = index % 2 === 1;
-      this.drawStoryPageBackground(page);
+      this.drawStoryPageBackground(page, imageOnLeft);
       const image = await this.embedRemoteImage(pdf, storyPage.imageUrl);
       if (image) {
         this.drawImageCover(
@@ -79,7 +82,13 @@ export class PdfGenerationService {
           A4_HEIGHT,
         );
       }
-      this.drawStoryText(page, storyPage.text || '', bodyFont, imageOnLeft);
+      this.drawStoryText(
+        page,
+        storyPage.text || '',
+        bodyFont,
+        imageOnLeft,
+        index + 1,
+      );
       this.drawPageNumber(page, index + 1, bodyFont, imageOnLeft);
     }
 
@@ -151,37 +160,44 @@ export class PdfGenerationService {
     book: BookDocument,
     bodyFont: PDFFont,
   ) {
-    this.drawDecoratedBackground(page, STORY_SPREAD_WIDTH);
+    // The welcome spread uses the same very light warm paper across both sides.
+    page.drawRectangle({
+      x: 0,
+      y: 0,
+      width: STORY_SPREAD_WIDTH,
+      height: A4_HEIGHT,
+      color: this.hexToRgb(TEXT_PANEL_PAPER),
+    });
+    this.drawTextPageDecorations(page, 0, false, STORY_SPREAD_WIDTH);
     this.drawCenteredTextBlock(page, this.getWelcomeText(book), bodyFont, {
       x: A4_WIDTH + 82, width: 420, y: 492, size: 18, leading: 1.55, maxLines: 10,
     });
-    page.drawEllipse({
-      x: 195, y: 146, xScale: 150, yScale: 80, color: rgb(1, 1, 1), opacity: 0.94,
-    });
-    this.drawCenteredTextBlock(page, `This magical children's book belongs to:`, bodyFont, {
-      x: 78, width: 235, y: 184, size: 15, leading: 1.3, maxLines: 3,
+    this.drawCenteredTextBlock(page, `This ${BOEKERELLO} book belongs to:`, bodyFont, {
+      x: 215, width: 285, y: 274, size: 15, leading: 1.3, maxLines: 3,
     });
     // This is intentionally left blank: it is the reader's write-in/signature
     // space, not the book creator credit.
-    const lineY = 137;
-    for (let x = 92; x < 300; x += 4) {
+    const lineY = 218;
+    for (let x = 253; x < 462; x += 4) {
       page.drawLine({
-        start: { x, y: lineY }, end: { x: Math.min(x + 2, 300), y: lineY },
+        start: { x, y: lineY }, end: { x: Math.min(x + 2, 462), y: lineY },
         thickness: 0.8, color: this.hexToRgb('#504B4B'),
       });
     }
   }
 
-  private drawStoryPageBackground(page: PdfPage) {
+  private drawStoryPageBackground(page: PdfPage, imageOnLeft: boolean) {
     page.drawRectangle({
       x: 0, y: 0, width: STORY_SPREAD_WIDTH, height: A4_HEIGHT, color: this.hexToRgb(PAPER),
     });
-    page.drawEllipse({
-      x: 16, y: A4_HEIGHT - 18, xScale: 54, yScale: 38, color: rgb(1, 1, 1), opacity: 0.88,
+    page.drawRectangle({
+      x: imageOnLeft ? A4_WIDTH : 0,
+      y: 0,
+      width: A4_WIDTH,
+      height: A4_HEIGHT,
+      color: this.hexToRgb(TEXT_PANEL_PAPER),
     });
-    page.drawEllipse({
-      x: STORY_SPREAD_WIDTH - 18, y: A4_HEIGHT - 30, xScale: 55, yScale: 36, color: rgb(1, 1, 1), opacity: 0.88,
-    });
+    this.drawTextPageDecorations(page, imageOnLeft ? A4_WIDTH : 0, imageOnLeft);
   }
 
   private drawStoryText(
@@ -189,14 +205,25 @@ export class PdfGenerationService {
     text: string,
     font: PDFFont,
     imageOnLeft: boolean,
+    storyPageNumber: number,
   ) {
     const textX = imageOnLeft ? A4_WIDTH + 100 : 100;
     const maxWidth = A4_WIDTH - 200;
     let fontSize = 19;
-    let paragraphs = this.wrapParagraphs(this.normalizeText(text), font, fontSize, maxWidth);
+    let paragraphs = this.wrapParagraphs(
+      this.getPdfParagraphs(text, storyPageNumber),
+      font,
+      fontSize,
+      maxWidth,
+    );
     while (this.paragraphLineCount(paragraphs) > 17 && fontSize > 13) {
       fontSize -= 1;
-      paragraphs = this.wrapParagraphs(this.normalizeText(text), font, fontSize, maxWidth);
+      paragraphs = this.wrapParagraphs(
+        this.getPdfParagraphs(text, storyPageNumber),
+        font,
+        fontSize,
+        maxWidth,
+      );
     }
     const lineHeight = fontSize * 1.65;
     const paragraphGap = lineHeight * 0.72;
@@ -223,13 +250,11 @@ export class PdfGenerationService {
     imageOnLeft: boolean,
   ) {
     const centerX = imageOnLeft ? STORY_SPREAD_WIDTH - 70 : 70;
-    page.drawEllipse({
-      x: centerX, y: 45, xScale: 45, yScale: 39, color: rgb(1, 1, 1), opacity: 0.95,
-    });
+    this.drawStar(page, centerX - 18, 65, 1.8, '#F4B74F');
     const text = String(pageNumber);
-    const size = 13;
+    const size = 11;
     page.drawText(text, {
-      x: centerX - font.widthOfTextAtSize(text, size) / 2, y: 39, size, font,
+      x: centerX - font.widthOfTextAtSize(text, size) / 2, y: 42, size, font,
       color: this.hexToRgb(INK),
     });
   }
@@ -240,7 +265,7 @@ export class PdfGenerationService {
     bodyFont: PDFFont,
     titleFont: PDFFont,
   ) {
-    this.drawDecoratedBackground(page);
+    this.drawPlayfulBackground(page);
     const title = this.normalizeText(book.title || 'A Magical Adventure');
     const contentX = 103;
     const contentWidth = 390;
@@ -294,35 +319,116 @@ export class PdfGenerationService {
       });
       bodyY -= bodyLineHeight;
     }
-    const footer = 'This book is created with:';
-    const footerSize = 10;
-    page.drawText(footer, {
-      x: (A4_WIDTH - bodyFont.widthOfTextAtSize(footer, footerSize)) / 2,
-      y: 80, size: footerSize, font: bodyFont, color: this.hexToRgb('#4A4546'),
-    });
-    this.drawBrandLogo(page, (A4_WIDTH - 142) / 2, 49, titleFont, 0.92);
+    this.drawBoekerelloLogo(page, (A4_WIDTH - 142) / 2, 49, titleFont, 0.92);
   }
 
-  private drawDecoratedBackground(page: PdfPage, width = A4_WIDTH) {
+  private drawPlayfulBackground(page: PdfPage, width = A4_WIDTH) {
     page.drawRectangle({
       x: 0, y: 0, width, height: A4_HEIGHT, color: this.hexToRgb(PAPER),
     });
+    this.drawTextPageDecorations(page, 0, false, width);
+  }
+
+  /** Decorative treatment supplied in the PDF feedback, mirrored for right-hand text pages. */
+  private drawTextPageDecorations(
+    page: PdfPage,
+    panelX: number,
+    mirror: boolean,
+    panelWidth = A4_WIDTH,
+  ) {
+    const positionX = (x: number, graphicWidth = 0) => {
+      const scaledX = (x / A4_WIDTH) * panelWidth;
+      return panelX + (mirror ? panelWidth - scaledX - graphicWidth : scaledX);
+    };
+    const dot = (x: number, y: number, size: number, color: string) => {
+      page.drawCircle({ x: positionX(x), y, size, color: this.hexToRgb(color) });
+    };
+    const triangle = (x: number, y: number, scale: number, color: string) => {
+      page.drawSvgPath('M 0 0 L 18 0 L 9 17 Z', {
+        x: positionX(x, 18 * scale),
+        y,
+        scale,
+        color: this.hexToRgb(color),
+        opacity: 0.9,
+      });
+    };
+    const diamond = (x: number, y: number, color: string) => {
+      const left = positionX(x, 26);
+      page.drawLine({ start: { x: left + 13, y: y + 26 }, end: { x: left + 26, y: y + 13 }, thickness: 1.3, color: this.hexToRgb(color) });
+      page.drawLine({ start: { x: left + 26, y: y + 13 }, end: { x: left + 13, y }, thickness: 1.3, color: this.hexToRgb(color) });
+      page.drawLine({ start: { x: left + 13, y }, end: { x: left, y: y + 13 }, thickness: 1.3, color: this.hexToRgb(color) });
+      page.drawLine({ start: { x: left, y: y + 13 }, end: { x: left + 13, y: y + 26 }, thickness: 1.3, color: this.hexToRgb(color) });
+    };
+
+    this.drawStar(page, positionX(92, 28), A4_HEIGHT - 66, 1.45, '#F4B74F');
+    dot(45, A4_HEIGHT - 102, 5, '#F6A291');
+    dot(155, A4_HEIGHT - 140, 5, '#BCCABB');
+    triangle(78, A4_HEIGHT - 172, 1.25, '#6D9FC2');
+    diamond(40, A4_HEIGHT - 278, '#F6A291');
+    dot(42, 198, 5, '#BFCDBD');
+    triangle(60, 105, 1.45, '#F59D88');
+    this.drawStar(page, positionX(95, 28), 66, 1.25, '#6D9FC2');
+    dot(106, 42, 5, '#F5B44C');
+
+    triangle(515, A4_HEIGHT - 98, 1.4, '#F59D88');
+    dot(468, A4_HEIGHT - 146, 4.5, '#F5B44C');
+    this.drawStar(page, positionX(545, 28), A4_HEIGHT - 174, 1.25, '#6D9FC2');
+    dot(505, A4_HEIGHT - 250, 5, '#BFCDBD');
+    diamond(540, A4_HEIGHT - 328, '#BFCDBD');
+    dot(558, 230, 5, '#F6A291');
+    triangle(518, 130, 1.3, '#6D9FC2');
+    dot(556, 67, 5, '#F6A291');
+    dot(488, 28, 5, '#F5B44C');
+
     page.drawEllipse({
-      x: 72, y: A4_HEIGHT - 32, xScale: 142, yScale: 105, color: this.hexToRgb('#DCE5DF'),
+      x: mirror ? panelX - 45 : panelX + panelWidth + 45,
+      y: -62,
+      xScale: 150,
+      yScale: 150,
+      borderColor: this.hexToRgb('#88B6CF'),
+      borderWidth: 1,
+      borderDashArray: [5, 4],
+      opacity: 0.8,
     });
-    page.drawEllipse({
-      x: width - 172, y: A4_HEIGHT - 20, xScale: 138, yScale: 86, color: this.hexToRgb('#F8C0B1'),
-    });
-    page.drawEllipse({
-      x: width - 71, y: 15, xScale: 128, yScale: 78, color: this.hexToRgb('#FFC38F'),
-    });
-    page.drawEllipse({
-      x: 84, y: 10, xScale: 122, yScale: 61, color: this.hexToRgb('#F6E6E7'),
-    });
-    page.drawCircle({ x: 250, y: A4_HEIGHT - 70, size: 11, color: this.hexToRgb('#FFC38F') });
-    page.drawCircle({ x: 55, y: 78, size: 10, color: this.hexToRgb('#DCE5DF') });
-    this.drawStar(page, width - 47, A4_HEIGHT - 98, 1.35, '#DCE5DF');
-    this.drawStar(page, width - 65, 550, 1.12, '#FFC38F');
+  }
+
+  /**
+   * The supplied story service often returns four paragraphs per page. The PDF
+   * layout intentionally presents nine pages as three paragraphs and pages
+   * 3, 6, 9 and 12 as four, without dropping or rewriting any story text.
+   */
+  private getPdfParagraphs(text: string, storyPageNumber: number) {
+    const paragraphs = this.normalizeText(text)
+      .split(/\r?\n\s*\r?\n/)
+      .map((paragraph) => paragraph.trim())
+      .filter(Boolean);
+    const targetCount = FOUR_PARAGRAPH_STORY_PAGES.has(storyPageNumber) ? 4 : 3;
+    if (paragraphs.length === targetCount || !paragraphs.length) {
+      return paragraphs.join('\n\n');
+    }
+
+    // When an upstream response contains fewer blocks, sentences are the
+    // smallest safe unit that can be rebalanced without altering the wording.
+    let units = paragraphs.length >= targetCount
+      ? paragraphs
+      : paragraphs.flatMap((paragraph) =>
+          paragraph.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g)?.map((sentence) => sentence.trim()) || [paragraph],
+        );
+    if (units.length < targetCount) {
+      units = paragraphs.join(' ').split(/\s+/).filter(Boolean);
+    }
+    if (units.length < targetCount) return paragraphs.join('\n\n');
+
+    const balanced: string[] = [];
+    let cursor = 0;
+    for (let group = 0; group < targetCount; group += 1) {
+      const remainingGroups = targetCount - group;
+      const remainingUnits = units.length - cursor;
+      const groupSize = Math.ceil(remainingUnits / remainingGroups);
+      balanced.push(units.slice(cursor, cursor + groupSize).join(' '));
+      cursor += groupSize;
+    }
+    return balanced.join('\n\n');
   }
 
   private drawCenteredTextBlock(
@@ -348,13 +454,12 @@ export class PdfGenerationService {
     }
   }
 
-  private drawBrandLogo(
+  private drawBoekerelloLogo(
     page: PdfPage,
     x: number,
     y: number,
     font: PDFFont,
     scale = 1,
-    useWhite = false,
   ) {
     const rocketX = x + 10 * scale;
     const rocketY = y - 4 * scale;
@@ -369,7 +474,7 @@ export class PdfGenerationService {
     for (const [letter, color] of letters) {
       page.drawText(letter, {
         x: cursor, y: y - 7 * scale, size, font,
-        color: useWhite ? rgb(1, 1, 1) : this.hexToRgb(color),
+        color: this.hexToRgb(color),
       });
       cursor += font.widthOfTextAtSize(letter, size) + 0.5 * scale;
     }
