@@ -122,6 +122,12 @@ export class Book {
   // ---- status ----
   @Prop({ type: String, enum: BookStatus, default: BookStatus.SUBMITTED })
   status: BookStatus;
+
+  // ---- showcase flag ----
+  // When true this book is a public sample — cannot be deleted via API by anyone.
+  // Only removable directly from the database.
+  @Prop({ default: false, index: true })
+  isShowcase: boolean;
 }
 
 export const BookSchema = SchemaFactory.createForClass(Book);

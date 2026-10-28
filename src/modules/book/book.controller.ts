@@ -3,6 +3,7 @@ import {
   Post,
   Get,
   Patch,
+  Delete,
   Param,
   Body,
   UseInterceptors,
@@ -180,6 +181,34 @@ export class BookController {
   async findAll(@CurrentUser() user: { _id: string; role: RoleType }) {
     const books = await this.bookService.findAllForUser(user._id, user.role);
     return { message: 'Books fetched successfully', data: books };
+  }
+
+  // ─── Public showcase ────────────────────────────────────────────────────────
+  @Public()
+  @SkipThrottle()
+  @Get('showcase')
+  @ApiOperation({
+    summary: 'Public: returns the showcase / demo books (no auth required)',
+  })
+  async findShowcase() {
+    const books = await this.bookService.findShowcase();
+    return { message: 'Showcase books fetched successfully', data: books };
+  }
+
+  // ─── Delete (owner or admin, blocked for showcase) ──────────────────────────
+  @Delete(':id')
+  @SkipThrottle()
+  @ApiBearerAuth('access-token')
+  @ApiOperation({
+    summary:
+      'Delete a book (owner or admin). Returns 403 if the book is a showcase example.',
+  })
+  async deleteBook(
+    @CurrentUser() user: { _id: string; role: RoleType },
+    @Param('id') id: string,
+  ) {
+    const result = await this.bookService.deleteBook(id, user._id, user.role);
+    return result;
   }
 
   @Get(':id/download')
