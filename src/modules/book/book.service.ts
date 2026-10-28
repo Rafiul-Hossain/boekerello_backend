@@ -818,6 +818,38 @@ export class BookService {
     return book;
   }
 
+
+  /** Returns all showcase books publicly — no auth required. */
+  async findShowcase() {
+    const books = await this.bookModel
+      .find({ isShowcase: true, status: BookStatus.COMPLETED })
+      .select(
+        '-generationError -generationAmount -stripeSessionId -paidAt -retryCount -failureType -failureMessage',
+      )
+      .sort({ createdAt: -1 });
+    return books;
+  }
+
+  /**
+   * Hard-delete a book.
+   * Blocked if isShowcase: true regardless of caller role.
+   */
+  async deleteBook(bookId: string, userId: string, role: RoleType) {
+    const filter =
+      role === RoleType.ADMIN
+        ? { _id: bookId }
+        : { _id: bookId, owner: String(userId) };
+    const book = await this.bookModel.findOne(filter);
+    if (!book) throw new BadRequestException('Book not found');
+    if (book.isShowcase) {
+      throw new ForbiddenException(
+        'This book is a public showcase example and cannot be deleted via API.',
+      );
+    }
+    await this.bookModel.deleteOne({ _id: bookId });
+    return { message: 'Book deleted successfully' };
+  }
+
   async getPdfDownload(bookId: string, ownerId: string) {
     const book = await this.bookModel.findOne({
       _id: bookId,
