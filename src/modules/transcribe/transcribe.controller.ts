@@ -11,13 +11,13 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiTags,
-  ApiBearerAuth,
   ApiOperation,
   ApiConsumes,
   ApiBody,
 } from '@nestjs/swagger';
 import { TranscribeService } from './transcribe.service';
 import { createDiskStorage, FILE_SIZE_LIMITS } from '../../common/utils/multer.util';
+import { Public } from '../../common/decorators/public.decorator';
 
 const ALLOWED_AUDIO_MIMETYPES = [
   'audio/webm',
@@ -43,12 +43,12 @@ export class TranscribeController {
    * the transcribed text ready to be used as `foreword` / `storyIdea`
    * in the book creation wizard.
    *
-   * Auth: required (user must be logged in)
+   * Auth: public (this stage of the book builder is available before sign-in)
    * Body: multipart/form-data with field "audio"
    */
   @Post()
+  @Public()
   @HttpCode(HttpStatus.OK)
-  @ApiBearerAuth('access-token')
   @ApiOperation({
     summary:
       'Convert a voice recording to text using OpenAI Whisper (used in the story wizard Voice mode)',

@@ -96,11 +96,13 @@ export class ReviewService {
     return { message: 'Your reviews fetched successfully', data: reviews };
   }
 
-  // ─── Public: approved reviews ──────────────────────────
-  async findApproved(query: GetReviewsQueryDto) {
+  // ─── Public: visible reviews ───────────────────────────
+  // A submitted review is displayed immediately. Admins can remove a review
+  // from the public landing page by marking it REJECTED.
+  async findPublic(query: GetReviewsQueryDto) {
     const page = Number(query.page || 1);
     const limit = Number(query.limit || 8);
-    const filter = { status: ReviewStatus.APPROVED };
+    const filter = { status: { $ne: ReviewStatus.REJECTED } };
 
     const total = await this.reviewModel.countDocuments(filter);
     const reviews = await this.reviewModel
@@ -125,7 +127,7 @@ export class ReviewService {
   async getSummary() {
     const [agg, totalBooksCreated] = await Promise.all([
       this.reviewModel.aggregate<{ avg: number; count: number }>([
-        { $match: { status: ReviewStatus.APPROVED } },
+        { $match: { status: { $ne: ReviewStatus.REJECTED } } },
         { $group: { _id: null, avg: { $avg: '$rating' }, count: { $sum: 1 } } },
       ]),
       this.bookModel.countDocuments({ status: BookStatus.COMPLETED }),
