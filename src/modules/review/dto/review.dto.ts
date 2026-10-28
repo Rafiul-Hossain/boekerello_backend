@@ -2,7 +2,6 @@ import { Type } from 'class-transformer';
 import {
   IsEnum,
   IsInt,
-  IsMongoId,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -13,9 +12,6 @@ import {
 import { ReviewStatus } from '../../../common/enums/review.enum';
 
 export class CreateReviewDto {
-  @IsMongoId()
-  bookId: string;
-
   @Type(() => Number)
   @IsInt()
   @Min(1)

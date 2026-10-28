@@ -4,6 +4,7 @@ import cloudinaryConfig from './cloudinary.config';
 import databaseConfig from './database.config';
 import emailConfig from './email.config';
 import aiConfig from './ai.config';
+import openaiConfig from './openai.config';
 
 export {
   appConfig,
@@ -12,6 +13,7 @@ export {
   databaseConfig,
   emailConfig,
   aiConfig,
+  openaiConfig,
 };
 
 export default [
@@ -21,4 +23,5 @@ export default [
   databaseConfig,
   emailConfig,
   aiConfig,
+  openaiConfig,
 ];
