@@ -11,6 +11,7 @@ import {
 } from '../print-order/schemas/print-order.schema';
 import { PaymentsModule } from '../payments/payments.module';
 import { PdfGenerationService } from './pdf-generation.service';
+import { EmailModule } from '../../infrastructure/email/email.module';
 
 @Module({
   imports: [
@@ -21,6 +22,7 @@ import { PdfGenerationService } from './pdf-generation.service';
     ]),
     CloudinaryModule,
     forwardRef(() => PaymentsModule),
+    EmailModule,
   ],
   controllers: [BookController],
   providers: [BookService, PdfGenerationService],

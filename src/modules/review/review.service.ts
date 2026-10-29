@@ -102,7 +102,7 @@ export class ReviewService {
   async findPublic(query: GetReviewsQueryDto) {
     const page = Number(query.page || 1);
     const limit = Number(query.limit || 8);
-    const filter = { status: { $ne: ReviewStatus.REJECTED } };
+    const filter = { status: ReviewStatus.APPROVED };
 
     const total = await this.reviewModel.countDocuments(filter);
     const reviews = await this.reviewModel
@@ -127,7 +127,7 @@ export class ReviewService {
   async getSummary() {
     const [agg, totalBooksCreated] = await Promise.all([
       this.reviewModel.aggregate<{ avg: number; count: number }>([
-        { $match: { status: { $ne: ReviewStatus.REJECTED } } },
+        { $match: { status: ReviewStatus.APPROVED } },
         { $group: { _id: null, avg: { $avg: '$rating' }, count: { $sum: 1 } } },
       ]),
       this.bookModel.countDocuments({ status: BookStatus.COMPLETED }),

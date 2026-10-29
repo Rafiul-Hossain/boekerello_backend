@@ -28,6 +28,7 @@ import {
 import { UserStatus } from '../../common/enums/user-status.enum';
 import { FILE_SIZE_LIMITS } from '../../common/utils/multer.util';
 import { PdfGenerationService } from './pdf-generation.service';
+import { EmailService } from '../../infrastructure/email/email.service';
 
 const PDF_LAYOUT_VERSION = 17;
 
@@ -57,6 +58,7 @@ export class BookService {
     private readonly cloudinaryService: CloudinaryService,
     private readonly configService: ConfigService,
     private readonly pdfGenerationService: PdfGenerationService,
+    private readonly emailService: EmailService,
   ) {}
 
   async create(
@@ -214,6 +216,30 @@ export class BookService {
       book.generationError = undefined;
       book.failureType = undefined;
       book.failureMessage = undefined;
+
+      // Send "book generated" email — never let email failure crash generation
+      try {
+        const owner = await this.userModel
+          .findById(book.owner)
+          .select('name email')
+          .lean();
+        if (owner?.email) {
+          await this.emailService
+            .sendBookGeneratedEmail(
+              owner.email,
+              owner.name || 'there',
+              book.title || 'Your Storybook',
+              (book._id as any).toString(),
+            )
+            .catch((emailErr) =>
+              this.logger.warn(
+                `[Email] Book generated email failed for ${owner.email}: ${emailErr?.message}`,
+              ),
+            );
+        }
+      } catch (emailErr: any) {
+        this.logger.warn(`[Email] Could not fetch owner for email: ${emailErr?.message}`);
+      }
       this.logger.log(
         `[AI Generation] Successfully completed and saved book ID: ${book._id}`,
       );
