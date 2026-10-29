@@ -255,9 +255,11 @@ export class BookService {
         book.failureMessage =
           'The AI story planner produced an incomplete chapter outline. Please retry generation.';
       } else if (errData?.error?.code === 'ai_provider_error') {
-        book.failureType = 'IMAGE_QUALITY';
-        book.failureMessage =
-          'The image generation service encountered a temporary error. Please click retry to generate again.';
+        const isImage = errData?.error?.message?.toLowerCase()?.includes('image');
+        book.failureType = isImage ? 'IMAGE_QUALITY' : 'SERVER_ERROR';
+        book.failureMessage = isImage
+          ? 'The image generation service encountered a temporary OpenAI provider error. Please click retry to generate again.'
+          : 'The story generation service encountered a temporary OpenAI provider error. Please click retry to generate again.';
       } else if (
         status === 504 ||
         err.code === 'ECONNABORTED' ||
