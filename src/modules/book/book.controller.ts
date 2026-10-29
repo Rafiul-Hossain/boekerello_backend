@@ -277,9 +277,10 @@ export class BookController {
         },
         pages: {
           type: 'string',
-          description: 'Optional JSON string of updated pages array',
+          description:
+            'Optional JSON string or array of updated pages. Supports matching by storyPageNumber (1..13) or pageNumber (1..16).',
           example: JSON.stringify([
-            { pageNumber: 1, text: 'Updated text for page 1...' },
+            { storyPageNumber: 1, text: 'Updated story text for page 1...' },
           ]),
         },
       },

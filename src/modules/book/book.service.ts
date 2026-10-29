@@ -972,20 +972,37 @@ export class BookService {
         throw new BadRequestException('`pages` must be an array');
       }
       for (const edit of pagesInput) {
-        const page = book.pages.find(
-          (p) => p.pageNumber === Number(edit.pageNumber),
-        );
+        const page = book.pages.find((p) => {
+          if (edit.storyPageNumber !== undefined) {
+            return (
+              p.kind === 'story' &&
+              p.storyPageNumber === Number(edit.storyPageNumber)
+            );
+          }
+          return p.pageNumber === Number(edit.pageNumber);
+        });
         if (!page) {
           throw new BadRequestException(
-            `Page ${edit.pageNumber} does not exist`,
+            `Page ${edit.pageNumber ?? edit.storyPageNumber} does not exist`,
           );
         }
-        if (typeof edit.text !== 'string' || !edit.text.trim()) {
-          throw new BadRequestException(
-            `Page ${edit.pageNumber} text cannot be empty`,
-          );
+
+        // On cover pages, empty text is valid (cover displays title).
+        // On story/welcome/finalMessage pages, text cannot be empty.
+        if (page.kind === 'cover') {
+          page.text = edit.text ?? '';
+        } else {
+          if (typeof edit.text !== 'string' || !edit.text.trim()) {
+            throw new BadRequestException(
+              `Page ${edit.pageNumber ?? edit.storyPageNumber} text cannot be empty`,
+            );
+          }
+          page.text = edit.text;
         }
-        page.text = edit.text;
+
+        if (edit.title !== undefined) {
+          page.title = edit.title;
+        }
       }
       book.markModified('pages');
     }

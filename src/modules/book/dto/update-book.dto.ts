@@ -2,6 +2,36 @@ import { IsOptional, IsString, IsEnum, IsIn, MaxLength } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { FontType } from '../../../common/enums/book.enum';
 
+export class UpdatePageDto {
+  @ApiPropertyOptional({
+    description: 'Overall book page number (1 to 16). Page 1 is cover, 2 is welcome, 3-15 are story pages, 16 is final message.',
+    example: 3,
+  })
+  @IsOptional()
+  pageNumber?: number;
+
+  @ApiPropertyOptional({
+    description: 'Story spread number (1 to 13). Convenient alternative to pageNumber for story pages.',
+    example: 1,
+  })
+  @IsOptional()
+  storyPageNumber?: number;
+
+  @ApiPropertyOptional({
+    description: 'New text content for the page',
+    example: 'Maya looked up at the stars and decided to build her own rocket ship.',
+  })
+  @IsOptional()
+  text?: string;
+
+  @ApiPropertyOptional({
+    description: 'Optional title on this page',
+    example: 'Chapter 1: The Telescope',
+  })
+  @IsOptional()
+  title?: string;
+}
+
 export class UpdateBookDto {
   @ApiPropertyOptional({
     description: 'Book title',
@@ -60,7 +90,10 @@ export class UpdateBookDto {
 
   @ApiPropertyOptional({
     description:
-      'Updated pages array or JSON string of pages [{ pageNumber, text }]',
+      'Array or JSON string of pages to update. Supports matching by storyPageNumber (1..13) or pageNumber (1..16).',
+    example: [
+      { storyPageNumber: 1, text: 'Updated text for story spread 1...' },
+    ],
   })
   @IsOptional()
   pages?: any;
