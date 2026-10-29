@@ -600,7 +600,9 @@ export class BookService {
       language: book.language,
       theme: book.theme,
       illustrationStyle: book.illustrationStyle,
-      storyInputType: book.voiceRecordingUrl ? 'voice' : 'text',
+      // Voice recordings are already transcribed to clean text via Whisper into foreword/storyIdea,
+      // so we always send storyInputType: 'text' to the AI provider.
+      storyInputType: 'text',
       storyIdea,
       voiceTranscript: null,
       dedication: book.creatorName
@@ -629,24 +631,6 @@ export class BookService {
       });
     }
 
-    // Buffer optional voice recording in memory
-    let voiceBuffer: { buffer: Buffer; filename: string; contentType: string } | null = null;
-    if (book.voiceRecordingUrl) {
-      this.logger.log(
-        `[AI Generation] Fetching voice recording from Cloudinary: ${book.voiceRecordingUrl}`,
-      );
-      const audio = await axios.get(book.voiceRecordingUrl, {
-        responseType: 'arraybuffer',
-      });
-      const contentType = String(audio.headers['content-type'] ?? 'audio/mpeg');
-      const ext = contentType.split('/')[1]?.split(';')[0] || 'mp3';
-      voiceBuffer = {
-        buffer: Buffer.from(audio.data),
-        filename: `story-audio.${ext}`,
-        contentType,
-      };
-    }
-
     const FormData = require('form-data');
     const buildFormData = () => {
       const form = new FormData();
@@ -655,12 +639,6 @@ export class BookService {
         form.append('characterPhotos', p.buffer, {
           filename: p.filename,
           contentType: p.contentType,
-        });
-      }
-      if (voiceBuffer) {
-        form.append('voiceRecording', voiceBuffer.buffer, {
-          filename: voiceBuffer.filename,
-          contentType: voiceBuffer.contentType,
         });
       }
       return form;
