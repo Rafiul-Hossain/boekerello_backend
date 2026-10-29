@@ -254,6 +254,10 @@ export class BookService {
         book.failureType = 'SERVER_ERROR';
         book.failureMessage =
           'The AI story planner produced an incomplete chapter outline. Please retry generation.';
+      } else if (errData?.error?.code === 'ai_provider_error') {
+        book.failureType = 'IMAGE_QUALITY';
+        book.failureMessage =
+          'The image generation service encountered a temporary error. Please click retry to generate again.';
       } else if (
         status === 504 ||
         err.code === 'ECONNABORTED' ||
@@ -667,12 +671,17 @@ export class BookService {
         });
         break; // Successful response received from AI server
       } catch (err: any) {
-        const isPlanMismatch =
-          err.response?.data?.error?.code === 'invalid_provider_response';
-        if (isPlanMismatch && attempt < maxAttempts) {
+        const errCode = err.response?.data?.error?.code;
+        const isTransientAiError =
+          errCode === 'invalid_provider_response' ||
+          errCode === 'ai_provider_error' ||
+          errCode === 'story_quality_rejected';
+
+        if (isTransientAiError && attempt < maxAttempts) {
           this.logger.warn(
-            `[AI Generation] AI server returned invalid story plan on attempt ${attempt} (${err.response?.data?.error?.message}). Retrying immediately...`,
+            `[AI Generation] AI server returned transient error on attempt ${attempt} (${errCode}: ${err.response?.data?.error?.message}). Waiting 4s and retrying...`,
           );
+          await new Promise((resolve) => setTimeout(resolve, 4000));
           continue;
         }
         throw err;
