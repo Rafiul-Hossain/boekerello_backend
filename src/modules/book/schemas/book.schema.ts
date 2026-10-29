@@ -98,6 +98,9 @@ export class Book {
   @Prop()
   pdfVersion?: number;
 
+  @Prop({ type: String, enum: FontType })
+  pdfFont?: FontType;
+
   @Prop()
   generationAmount?: number; // set once payment module charges for generation
 
