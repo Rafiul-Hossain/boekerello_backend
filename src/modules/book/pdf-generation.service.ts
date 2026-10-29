@@ -13,6 +13,7 @@ import {
   rgb,
 } from 'pdf-lib';
 import { BookDocument, GeneratedPage } from './schemas/book.schema';
+import { FontType } from '../../common/enums/book.enum';
 
 // Exact dimensions measured from the supplied reference PDF. The cover and
 // final page are portrait; its welcome and story pages are wide two-page
@@ -46,9 +47,10 @@ export class PdfGenerationService {
     pdf.setCreator(BOEKERELLO);
     pdf.setSubject('Personalized children’s storybook');
 
-    const bodyFont = await pdf.embedFont(StandardFonts.Helvetica);
-    const titleFont = await pdf.embedFont(StandardFonts.HelveticaBold);
-    const coverFont = await pdf.embedFont(StandardFonts.TimesRomanBold);
+    const { bodyFont, titleFont, coverFont } = await this.embedBookFonts(
+      pdf,
+      book.font,
+    );
 
     // Page 1: full cover, title at the top and brand mark at the bottom.
     const cover = pdf.addPage([A4_WIDTH, A4_HEIGHT]);
@@ -96,6 +98,61 @@ export class PdfGenerationService {
     const finalPage = pdf.addPage([A4_WIDTH, A4_HEIGHT]);
     this.drawFinalPage(finalPage, book, bodyFont, titleFont);
     return Buffer.from(await pdf.save());
+  }
+
+  private async embedBookFonts(pdf: PDFDocument, font: FontType) {
+    const presets: Record<
+      FontType,
+      { body: StandardFonts; title: StandardFonts; cover: StandardFonts }
+    > = {
+      [FontType.STORYBOOK_CLASSIC]: {
+        body: StandardFonts.TimesRoman,
+        title: StandardFonts.TimesRomanBold,
+        cover: StandardFonts.TimesRomanBold,
+      },
+      [FontType.SMOOTH_SANDS]: {
+        body: StandardFonts.TimesRomanItalic,
+        title: StandardFonts.TimesRomanBoldItalic,
+        cover: StandardFonts.TimesRomanBoldItalic,
+      },
+      [FontType.BUBBLY_TALES]: {
+        body: StandardFonts.CourierBold,
+        title: StandardFonts.CourierBold,
+        cover: StandardFonts.CourierBold,
+      },
+      [FontType.CANDY_DREAMS]: {
+        body: StandardFonts.TimesRomanItalic,
+        title: StandardFonts.TimesRomanBoldItalic,
+        cover: StandardFonts.TimesRomanBoldItalic,
+      },
+      [FontType.NEON_NEXUS]: {
+        body: StandardFonts.Courier,
+        title: StandardFonts.CourierBold,
+        cover: StandardFonts.CourierBold,
+      },
+      [FontType.COSY_CURVES]: {
+        body: StandardFonts.TimesRoman,
+        title: StandardFonts.TimesRomanItalic,
+        cover: StandardFonts.TimesRomanBoldItalic,
+      },
+      [FontType.SCHOOL_SCRIPT]: {
+        body: StandardFonts.TimesRomanItalic,
+        title: StandardFonts.TimesRomanItalic,
+        cover: StandardFonts.TimesRomanItalic,
+      },
+      [FontType.ADVENTURE_BOOK]: {
+        body: StandardFonts.Courier,
+        title: StandardFonts.CourierBold,
+        cover: StandardFonts.CourierBold,
+      },
+    };
+    const selected = presets[font] || presets[FontType.STORYBOOK_CLASSIC];
+    const [bodyFont, titleFont, coverFont] = await Promise.all([
+      pdf.embedFont(selected.body),
+      pdf.embedFont(selected.title),
+      pdf.embedFont(selected.cover),
+    ]);
+    return { bodyFont, titleFont, coverFont };
   }
 
   private getStoryPages(book: BookDocument): GeneratedPage[] {

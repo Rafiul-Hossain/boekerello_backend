@@ -29,7 +29,7 @@ import { UserStatus } from '../../common/enums/user-status.enum';
 import { FILE_SIZE_LIMITS } from '../../common/utils/multer.util';
 import { PdfGenerationService } from './pdf-generation.service';
 
-const PDF_LAYOUT_VERSION = 16;
+const PDF_LAYOUT_VERSION = 17;
 
 interface AiBookResult {
   title?: string;
@@ -840,7 +840,11 @@ export class BookService {
       );
     }
 
-    if (book.pdfUrl && book.pdfVersion === PDF_LAYOUT_VERSION) {
+    if (
+      book.pdfUrl &&
+      book.pdfVersion === PDF_LAYOUT_VERSION &&
+      book.pdfFont === book.font
+    ) {
       try {
         const existingPdf = await axios.get<ArrayBuffer>(book.pdfUrl, {
           responseType: 'arraybuffer',
@@ -862,13 +866,14 @@ export class BookService {
     try {
       const uploaded = await this.cloudinaryService.uploadBuffer(
         buffer,
-        `book-${book._id.toString()}`,
+        `book-${book._id.toString()}-${Date.now()}`,
         `storybook/pdfs/${ownerId}`,
         'raw',
         'pdf',
       );
       book.pdfUrl = uploaded.url;
       book.pdfVersion = PDF_LAYOUT_VERSION;
+      book.pdfFont = book.font;
       await book.save();
     } catch (error) {
       // Caching is optional: the requested, freshly generated PDF must still download.
@@ -989,6 +994,7 @@ export class BookService {
       // The next download creates a fresh PDF from the edited book.
       book.pdfUrl = undefined;
       book.pdfVersion = undefined;
+      book.pdfFont = undefined;
     }
 
     await book.save();
