@@ -573,22 +573,6 @@ export class BookService {
     const subjectStr = cleanEnum(book.subject);
     const themeStr = cleanEnum(book.theme);
     const messageStr = cleanEnum(book.specialMessage);
-    const primaryChar = book.characters[0];
-    const charName = primaryChar?.name || 'the main character';
-
-    let narrativeIdea = `A full 13-page children's story about ${charName}'s adventure focused on ${subjectStr || themeStr || 'an adventure'}`;
-    if (messageStr) {
-      narrativeIdea += `, learning about the importance of ${messageStr}`;
-    }
-    if (book.foreword) {
-      narrativeIdea += `. Background: ${book.foreword}`;
-    }
-    if (book.specialEvent) {
-      narrativeIdea += `. Special event: ${cleanEnum(book.specialEvent)}`;
-    }
-    narrativeIdea += `. Ensure a rich storyline that develops across exactly 13 story pages.`;
-
-    const storyIdea = narrativeIdea;
 
     const characters = book.characters.map((c, i) => {
       const isPerson = c.type === CharacterType.PERSON;
@@ -607,23 +591,61 @@ export class BookService {
         if (c.favoriteFood) traits.push(`Favorite food: ${c.favoriteFood}`);
       } else if (isAnimal) {
         if (c.animalSpecies) traits.push(`Species: ${c.animalSpecies}`);
+        traits.push('Animal companion');
+      } else {
+        traits.push('Special companion object');
       }
 
       const visualDescription = isAnimal
         ? `A ${c.animalSpecies || 'pet'} named ${name}`
         : isPerson
-          ? `A ${c.gender || 'child'} aged ${c.age ?? 'young'}`
-          : null;
+          ? `A ${c.gender ? cleanEnum(c.gender) : 'child'} aged ${c.age ?? 'young'}`
+          : `A special object or item named ${name}`;
 
       return {
         id: (c as any)._id?.toString() || `char-${i + 1}`,
         name,
+        type: c.type,
+        speciesOrRole: isAnimal ? c.animalSpecies : !isPerson ? 'object' : undefined,
         age: isPerson && typeof c.age === 'number' ? c.age : null,
         traits,
         referenceImageUrls: c.photoUrl ? [c.photoUrl] : [],
         visualDescription,
       };
     });
+
+    // Character summaries to ensure the AI's story planner includes EVERY supplied character
+    const charSummaries = characters.map((c) => {
+      if (c.type === CharacterType.PERSON) {
+        return `${c.name} (main character, age ${c.age ?? 'young'})`;
+      } else if (c.type === CharacterType.ANIMAL) {
+        return `${c.name} (${c.speciesOrRole || 'animal'} companion)`;
+      }
+      return `${c.name} (special companion object/item)`;
+    });
+
+    const primaryChar = characters[0];
+    const charName = primaryChar?.name || 'the main character';
+
+    let narrativeIdea = `A full 13-page children's story about ${charName}'s adventure focused on ${subjectStr || themeStr || 'an adventure'}`;
+    if (messageStr) {
+      narrativeIdea += `, learning about the importance of ${messageStr}`;
+    }
+    if (charSummaries.length > 1) {
+      narrativeIdea += `. The adventure MUST actively feature and include all companions: ${charSummaries.join(', ')}`;
+    }
+    if (book.foreword) {
+      narrativeIdea += `. Background: ${book.foreword}`;
+    }
+    if (book.specialEvent) {
+      narrativeIdea += `. Special event: ${cleanEnum(book.specialEvent)}`;
+    }
+    narrativeIdea += `. Every single supplied character (${characters.map((c) => c.name).join(', ')}) MUST be included in the chapter plan and story outline. Ensure a rich storyline that develops across exactly 13 story pages.`;
+
+    const storyIdea = narrativeIdea;
+
+    // Clean character payload strictly to AI schema (exclude internal helper fields)
+    const cleanedCharacters = characters.map(({ type, speciesOrRole, ...rest }) => rest);
 
     // Complies strictly with the AI API's BookInput schema (additionalProperties: false)
     const storyPayload = {
@@ -640,7 +662,7 @@ export class BookService {
       dedication: book.creatorName
         ? `Created with love by ${book.creatorName}`
         : null,
-      characters,
+      characters: cleanedCharacters,
       pageCount: 13,
     };
 
@@ -678,7 +700,7 @@ export class BookService {
 
     // If AI server aborts on story planning due to LLM non-determinism (e.g. 9 or 11 pages instead of 13),
     // retry automatically up to 2 times without failing the user.
-    const maxAttempts = 2;
+    const maxAttempts = 3;
     let response: any;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       const form = buildFormData();
