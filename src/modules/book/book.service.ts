@@ -640,7 +640,7 @@ export class BookService {
     if (book.specialEvent) {
       narrativeIdea += `. Special event: ${cleanEnum(book.specialEvent)}`;
     }
-    narrativeIdea += `. Every single supplied character (${characters.map((c) => c.name).join(', ')}) MUST be included in the chapter plan and story outline. Ensure a rich storyline that develops across exactly 13 story pages.`;
+    narrativeIdea += `. Every single supplied character (${characters.map((c) => c.name).join(', ')}) MUST be included in the chapter plan and story outline. The story plan MUST produce exactly 13 distinct story pages (scenes 1 through 13 covering introduction, setting out, meeting companions, facing obstacles, teamwork, turning point, climax, and celebration). Every single one of the 13 pages must be fully generated.`;
 
     const storyIdea = narrativeIdea;
 
