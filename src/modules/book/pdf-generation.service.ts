@@ -229,7 +229,7 @@ export class PdfGenerationService {
     this.drawCenteredTextBlock(page, this.getWelcomeText(book), bodyFont, {
       x: A4_WIDTH + 82, width: 420, y: 492, size: 18, leading: 1.55, maxLines: 10,
     });
-    this.drawCenteredTextBlock(page, `This ${BOEKERELLO} book belongs to:`, bodyFont, {
+    this.drawCenteredTextBlock(page, "This magical children's book was made by:", bodyFont, {
       x: 215, width: 285, y: 274, size: 15, leading: 1.3, maxLines: 3,
     });
     // This is intentionally left blank: it is the reader's write-in/signature
