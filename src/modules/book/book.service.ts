@@ -627,20 +627,26 @@ export class BookService {
     const primaryChar = characters[0];
     const charName = primaryChar?.name || 'the main character';
 
-    let narrativeIdea = `A full 13-page children's story about ${charName}'s adventure focused on ${subjectStr || themeStr || 'an adventure'}`;
-    if (messageStr) {
-      narrativeIdea += `, learning about the importance of ${messageStr}`;
-    }
+    const charListWithIds = characters
+      .map((c) => `${c.name} (ID: ${c.id})`)
+      .join(', ');
+
+    let narrativeIdea = `A full 13-page children's story featuring all supplied characters: ${charListWithIds}.`;
+    narrativeIdea += ` Main character: ${charName}.`;
     if (charSummaries.length > 1) {
-      narrativeIdea += `. The adventure MUST actively feature and include all companions: ${charSummaries.join(', ')}`;
+      narrativeIdea += ` Companions on the journey: ${charSummaries.slice(1).join(', ')}.`;
+    }
+    narrativeIdea += ` Focus & Theme: ${subjectStr || themeStr || 'an adventure'}`;
+    if (messageStr) {
+      narrativeIdea += `, learning the value of ${messageStr}`;
     }
     if (book.foreword) {
-      narrativeIdea += `. Background: ${book.foreword}`;
+      narrativeIdea += `. Story inspiration: ${book.foreword}`;
     }
     if (book.specialEvent) {
       narrativeIdea += `. Special event: ${cleanEnum(book.specialEvent)}`;
     }
-    narrativeIdea += `. Every single supplied character (${characters.map((c) => c.name).join(', ')}) MUST be included in the chapter plan and story outline. The story plan MUST produce exactly 13 distinct story pages (scenes 1 through 13 covering introduction, setting out, meeting companions, facing obstacles, teamwork, turning point, climax, and celebration). Every single one of the 13 pages must be fully generated.`;
+    narrativeIdea += `. CRITICAL: The story plan and character list MUST explicitly include every single supplied character with its exact ID: ${charListWithIds}. Do not omit any character. The story plan MUST produce exactly 13 distinct story pages (scenes 1 through 13 covering introduction, setting out, meeting companions, facing obstacles, teamwork, turning point, climax, and celebration). Every single one of the 13 pages must be fully generated.`;
 
     const storyIdea = narrativeIdea;
 
