@@ -74,6 +74,19 @@ export class CloudinaryService implements OnModuleInit {
     });
   }
 
+  async getRawResourceUrl(publicId: string): Promise<string | undefined> {
+    try {
+      const result = await cloudinary.api.resource(publicId, {
+        resource_type: 'raw',
+      });
+      return result.secure_url;
+    } catch (error) {
+      const statusCode = (error as { http_code?: number }).http_code;
+      if (statusCode === 404) return undefined;
+      throw error;
+    }
+  }
+
   async delete(urlOrPublicId: string): Promise<void> {
     if (!urlOrPublicId) return;
 

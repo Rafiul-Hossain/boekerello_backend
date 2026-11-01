@@ -12,6 +12,8 @@ import {
 import { PaymentsModule } from '../payments/payments.module';
 import { PdfGenerationService } from './pdf-generation.service';
 import { EmailModule } from '../../infrastructure/email/email.module';
+import { SampleBookPdfController } from './sample-book-pdf.controller';
+import { SampleBookPdfService } from './sample-book-pdf.service';
 
 @Module({
   imports: [
@@ -24,8 +26,8 @@ import { EmailModule } from '../../infrastructure/email/email.module';
     forwardRef(() => PaymentsModule),
     EmailModule,
   ],
-  controllers: [BookController],
-  providers: [BookService, PdfGenerationService],
+  controllers: [BookController, SampleBookPdfController],
+  providers: [BookService, PdfGenerationService, SampleBookPdfService],
   exports: [BookService],
 })
 export class BookModule {}

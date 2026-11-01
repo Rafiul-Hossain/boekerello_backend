@@ -12,7 +12,7 @@ import {
   StandardFonts,
   rgb,
 } from 'pdf-lib';
-import { BookDocument, GeneratedPage } from './schemas/book.schema';
+import { GeneratedPage } from './schemas/book.schema';
 import { FontType } from '../../common/enums/book.enum';
 
 // Exact dimensions measured from the supplied reference PDF. The cover and
@@ -29,11 +29,23 @@ const FOUR_PARAGRAPH_STORY_PAGES = new Set([3, 6, 9, 12]);
 
 type PdfPage = ReturnType<PDFDocument['addPage']>;
 
+export type PdfBookInput = {
+  pages: GeneratedPage[];
+  coverImageUrl?: string;
+  title?: string;
+  creatorName?: string;
+  language?: string;
+  logoImageUrl?: string;
+  foreword?: string;
+  backCoverText?: string;
+  font?: FontType;
+};
+
 @Injectable()
 export class PdfGenerationService {
   private readonly logger = new Logger(PdfGenerationService.name);
 
-  async create(book: BookDocument): Promise<Buffer> {
+  async create(book: PdfBookInput): Promise<Buffer> {
     const storyPages = this.getStoryPages(book);
     if (storyPages.length !== 13) {
       throw new BadRequestException(
@@ -51,17 +63,36 @@ export class PdfGenerationService {
       pdf,
       book.font,
     );
+    const logoImage = book.logoImageUrl
+      ? await this.embedRemoteImage(pdf, book.logoImageUrl)
+      : null;
 
     // Page 1: full cover, title at the top and brand mark at the bottom.
     const cover = pdf.addPage([A4_WIDTH, A4_HEIGHT]);
     const coverImage = await this.embedRemoteImage(
       pdf,
-      book.coverImageUrl || this.getCoverPage(book)?.imageUrl || storyPages[0]?.imageUrl,
+      book.coverImageUrl ||
+        this.getCoverPage(book)?.imageUrl ||
+        storyPages[0]?.imageUrl,
     );
-    if (coverImage) this.drawImageCover(cover, coverImage, 0, 0, A4_WIDTH, A4_HEIGHT);
+    if (coverImage)
+      this.drawImageCover(cover, coverImage, 0, 0, A4_WIDTH, A4_HEIGHT);
     else this.drawPlayfulBackground(cover);
-    this.drawCoverTitle(cover, book.title || 'Your Magical Storybook', coverFont);
-    this.drawBoekerelloLogo(cover, (A4_WIDTH - 172) / 2, 56, titleFont, 1.12);
+    this.drawCoverTitle(
+      cover,
+      book.title || 'Your Magical Storybook',
+      coverFont,
+    );
+    this.drawBrandLogo(
+      cover,
+      logoImage,
+      (A4_WIDTH - 172) / 2,
+      46,
+      172,
+      58,
+      titleFont,
+      1.12,
+    );
 
     // Page 2: a text-only double-page welcome/dedication spread.
     const welcome = pdf.addPage([STORY_SPREAD_WIDTH, A4_HEIGHT]);
@@ -96,7 +127,7 @@ export class PdfGenerationService {
 
     // Page 16: text-only ending/back-cover page.
     const finalPage = pdf.addPage([A4_WIDTH, A4_HEIGHT]);
-    this.drawFinalPage(finalPage, book, bodyFont, titleFont);
+    this.drawFinalPage(finalPage, book, bodyFont, titleFont, logoImage);
     return Buffer.from(await pdf.save());
   }
 
@@ -155,9 +186,11 @@ export class PdfGenerationService {
     return { bodyFont, titleFont, coverFont };
   }
 
-  private getStoryPages(book: BookDocument): GeneratedPage[] {
+  private getStoryPages(book: PdfBookInput): GeneratedPage[] {
     const hasKinds = book.pages.some((page) => page.kind);
-    return (hasKinds ? book.pages.filter((page) => page.kind === 'story') : book.pages)
+    return (
+      hasKinds ? book.pages.filter((page) => page.kind === 'story') : book.pages
+    )
       .slice()
       .sort(
         (a, b) =>
@@ -166,11 +199,11 @@ export class PdfGenerationService {
       );
   }
 
-  private getCoverPage(book: BookDocument) {
+  private getCoverPage(book: PdfBookInput) {
     return book.pages.find((page) => page.kind === 'cover');
   }
 
-  private getWelcomeText(book: BookDocument) {
+  private getWelcomeText(book: PdfBookInput) {
     return (
       book.pages.find((page) => page.kind === 'welcome')?.text ||
       book.foreword ||
@@ -178,7 +211,7 @@ export class PdfGenerationService {
     );
   }
 
-  private getFinalText(book: BookDocument) {
+  private getFinalText(book: PdfBookInput) {
     return (
       book.pages.find((page) => page.kind === 'finalMessage')?.text ||
       book.backCoverText ||
@@ -189,15 +222,30 @@ export class PdfGenerationService {
   private drawCoverTitle(page: PdfPage, title: string, font: PDFFont) {
     const maxWidth = A4_WIDTH - 70;
     let fontSize = 33;
-    let lines = this.wrapText(this.normalizeText(title), font, fontSize, maxWidth);
+    let lines = this.wrapText(
+      this.normalizeText(title),
+      font,
+      fontSize,
+      maxWidth,
+    );
     while (lines.length > 3 && fontSize > 23) {
       fontSize -= 1;
-      lines = this.wrapText(this.normalizeText(title), font, fontSize, maxWidth);
+      lines = this.wrapText(
+        this.normalizeText(title),
+        font,
+        fontSize,
+        maxWidth,
+      );
     }
     let y = A4_HEIGHT - 92;
     for (const line of lines) {
       const x = (A4_WIDTH - font.widthOfTextAtSize(line, fontSize)) / 2;
-      for (const [offsetX, offsetY] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      for (const [offsetX, offsetY] of [
+        [-1, 0],
+        [1, 0],
+        [0, -1],
+        [0, 1],
+      ]) {
         page.drawText(line, {
           x: x + offsetX,
           y: y + offsetY,
@@ -214,7 +262,7 @@ export class PdfGenerationService {
 
   private drawWelcomePage(
     page: PdfPage,
-    book: BookDocument,
+    book: PdfBookInput,
     bodyFont: PDFFont,
   ) {
     // The welcome spread uses the same very light warm paper across both sides.
@@ -227,25 +275,46 @@ export class PdfGenerationService {
     });
     this.drawTextPageDecorations(page, 0, false, STORY_SPREAD_WIDTH);
     this.drawCenteredTextBlock(page, this.getWelcomeText(book), bodyFont, {
-      x: A4_WIDTH + 82, width: 420, y: 492, size: 18, leading: 1.55, maxLines: 10,
+      x: A4_WIDTH + 82,
+      width: 420,
+      y: 492,
+      size: 18,
+      leading: 1.55,
+      maxLines: 10,
     });
-    this.drawCenteredTextBlock(page, "This magical children's book was made by:", bodyFont, {
-      x: 215, width: 285, y: 274, size: 15, leading: 1.3, maxLines: 3,
-    });
+    this.drawCenteredTextBlock(
+      page,
+      this.getMadeByLabel(book.language),
+      bodyFont,
+      {
+        x: 215,
+        width: 285,
+        y: 274,
+        size: 15,
+        leading: 1.3,
+        maxLines: 3,
+      },
+    );
     // This is intentionally left blank: it is the reader's write-in/signature
     // space, not the book creator credit.
     const lineY = 218;
     for (let x = 253; x < 462; x += 4) {
       page.drawLine({
-        start: { x, y: lineY }, end: { x: Math.min(x + 2, 462), y: lineY },
-        thickness: 0.8, color: this.hexToRgb('#504B4B'),
+        start: { x, y: lineY },
+        end: { x: Math.min(x + 2, 462), y: lineY },
+        thickness: 0.8,
+        color: this.hexToRgb('#504B4B'),
       });
     }
   }
 
   private drawStoryPageBackground(page: PdfPage, imageOnLeft: boolean) {
     page.drawRectangle({
-      x: 0, y: 0, width: STORY_SPREAD_WIDTH, height: A4_HEIGHT, color: this.hexToRgb(PAPER),
+      x: 0,
+      y: 0,
+      width: STORY_SPREAD_WIDTH,
+      height: A4_HEIGHT,
+      color: this.hexToRgb(PAPER),
     });
     page.drawRectangle({
       x: imageOnLeft ? A4_WIDTH : 0,
@@ -255,6 +324,17 @@ export class PdfGenerationService {
       color: this.hexToRgb(TEXT_PANEL_PAPER),
     });
     this.drawTextPageDecorations(page, imageOnLeft ? A4_WIDTH : 0, imageOnLeft);
+  }
+
+  private getMadeByLabel(language?: string) {
+    const normalizedLanguage = language?.trim().toLowerCase();
+    if (normalizedLanguage === 'nl' || normalizedLanguage === 'dutch') {
+      return 'Dit magische kinderboek is gemaakt door:';
+    }
+    if (normalizedLanguage === 'fr' || normalizedLanguage === 'french') {
+      return 'Ce merveilleux livre pour enfants a été créé par :';
+    }
+    return "This magical children's book was made by:";
   }
 
   private drawStoryText(
@@ -285,14 +365,19 @@ export class PdfGenerationService {
     const lineHeight = fontSize * 1.65;
     const paragraphGap = lineHeight * 0.72;
     const contentHeight = paragraphs.reduce(
-      (sum, lines, index) => sum + lines.length * lineHeight + (index ? paragraphGap : 0),
+      (sum, lines, index) =>
+        sum + lines.length * lineHeight + (index ? paragraphGap : 0),
       0,
     );
     let y = (A4_HEIGHT + contentHeight) / 2 - fontSize;
     for (const lines of paragraphs) {
       for (const line of lines) {
         page.drawText(line, {
-          x: textX, y, size: fontSize, font, color: this.hexToRgb(INK),
+          x: textX,
+          y,
+          size: fontSize,
+          font,
+          color: this.hexToRgb(INK),
         });
         y -= lineHeight;
       }
@@ -311,16 +396,20 @@ export class PdfGenerationService {
     const text = String(pageNumber);
     const size = 11;
     page.drawText(text, {
-      x: centerX - font.widthOfTextAtSize(text, size) / 2, y: 42, size, font,
+      x: centerX - font.widthOfTextAtSize(text, size) / 2,
+      y: 42,
+      size,
+      font,
       color: this.hexToRgb(INK),
     });
   }
 
   private drawFinalPage(
     page: PdfPage,
-    book: BookDocument,
+    book: PdfBookInput,
     bodyFont: PDFFont,
     titleFont: PDFFont,
+    logoImage: PDFImage | null,
   ) {
     this.drawPlayfulBackground(page);
     const title = this.normalizeText(book.title || 'A Magical Adventure');
@@ -339,7 +428,9 @@ export class PdfGenerationService {
     let titleY = 635;
     for (const line of titleLines) {
       page.drawText(line, {
-        x: contentX + (contentWidth - titleFont.widthOfTextAtSize(line, titleSize)) / 2,
+        x:
+          contentX +
+          (contentWidth - titleFont.widthOfTextAtSize(line, titleSize)) / 2,
         y: titleY,
         size: titleSize,
         font: titleFont,
@@ -368,7 +459,9 @@ export class PdfGenerationService {
     let bodyY = titleY - 42;
     for (const line of bodyLines) {
       page.drawText(line, {
-        x: contentX + (contentWidth - bodyFont.widthOfTextAtSize(line, bodySize)) / 2,
+        x:
+          contentX +
+          (contentWidth - bodyFont.widthOfTextAtSize(line, bodySize)) / 2,
         y: bodyY,
         size: bodySize,
         font: bodyFont,
@@ -376,12 +469,25 @@ export class PdfGenerationService {
       });
       bodyY -= bodyLineHeight;
     }
-    this.drawBoekerelloLogo(page, (A4_WIDTH - 142) / 2, 49, titleFont, 0.92);
+    this.drawBrandLogo(
+      page,
+      logoImage,
+      (A4_WIDTH - 142) / 2,
+      39,
+      142,
+      48,
+      titleFont,
+      0.92,
+    );
   }
 
   private drawPlayfulBackground(page: PdfPage, width = A4_WIDTH) {
     page.drawRectangle({
-      x: 0, y: 0, width, height: A4_HEIGHT, color: this.hexToRgb(PAPER),
+      x: 0,
+      y: 0,
+      width,
+      height: A4_HEIGHT,
+      color: this.hexToRgb(PAPER),
     });
     this.drawTextPageDecorations(page, 0, false, width);
   }
@@ -398,7 +504,12 @@ export class PdfGenerationService {
       return panelX + (mirror ? panelWidth - scaledX - graphicWidth : scaledX);
     };
     const dot = (x: number, y: number, size: number, color: string) => {
-      page.drawCircle({ x: positionX(x), y, size, color: this.hexToRgb(color) });
+      page.drawCircle({
+        x: positionX(x),
+        y,
+        size,
+        color: this.hexToRgb(color),
+      });
     };
     const triangle = (x: number, y: number, scale: number, color: string) => {
       page.drawSvgPath('M 0 0 L 18 0 L 9 17 Z', {
@@ -411,10 +522,30 @@ export class PdfGenerationService {
     };
     const diamond = (x: number, y: number, color: string) => {
       const left = positionX(x, 26);
-      page.drawLine({ start: { x: left + 13, y: y + 26 }, end: { x: left + 26, y: y + 13 }, thickness: 1.3, color: this.hexToRgb(color) });
-      page.drawLine({ start: { x: left + 26, y: y + 13 }, end: { x: left + 13, y }, thickness: 1.3, color: this.hexToRgb(color) });
-      page.drawLine({ start: { x: left + 13, y }, end: { x: left, y: y + 13 }, thickness: 1.3, color: this.hexToRgb(color) });
-      page.drawLine({ start: { x: left, y: y + 13 }, end: { x: left + 13, y: y + 26 }, thickness: 1.3, color: this.hexToRgb(color) });
+      page.drawLine({
+        start: { x: left + 13, y: y + 26 },
+        end: { x: left + 26, y: y + 13 },
+        thickness: 1.3,
+        color: this.hexToRgb(color),
+      });
+      page.drawLine({
+        start: { x: left + 26, y: y + 13 },
+        end: { x: left + 13, y },
+        thickness: 1.3,
+        color: this.hexToRgb(color),
+      });
+      page.drawLine({
+        start: { x: left + 13, y },
+        end: { x: left, y: y + 13 },
+        thickness: 1.3,
+        color: this.hexToRgb(color),
+      });
+      page.drawLine({
+        start: { x: left, y: y + 13 },
+        end: { x: left + 13, y: y + 26 },
+        thickness: 1.3,
+        color: this.hexToRgb(color),
+      });
     };
 
     this.drawStar(page, positionX(92, 28), A4_HEIGHT - 66, 1.45, '#F4B74F');
@@ -466,11 +597,15 @@ export class PdfGenerationService {
 
     // When an upstream response contains fewer blocks, sentences are the
     // smallest safe unit that can be rebalanced without altering the wording.
-    let units = paragraphs.length >= targetCount
-      ? paragraphs
-      : paragraphs.flatMap((paragraph) =>
-          paragraph.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g)?.map((sentence) => sentence.trim()) || [paragraph],
-        );
+    let units =
+      paragraphs.length >= targetCount
+        ? paragraphs
+        : paragraphs.flatMap(
+            (paragraph) =>
+              paragraph
+                .match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g)
+                ?.map((sentence) => sentence.trim()) || [paragraph],
+          );
     if (units.length < targetCount) {
       units = paragraphs.join(' ').split(/\s+/).filter(Boolean);
     }
@@ -492,23 +627,69 @@ export class PdfGenerationService {
     page: PdfPage,
     text: string,
     font: PDFFont,
-    options: { x: number; width: number; y: number; size: number; leading: number; maxLines: number },
+    options: {
+      x: number;
+      width: number;
+      y: number;
+      size: number;
+      leading: number;
+      maxLines: number;
+    },
   ) {
     let size = options.size;
-    let lines = this.wrapText(this.normalizeText(text), font, size, options.width);
+    let lines = this.wrapText(
+      this.normalizeText(text),
+      font,
+      size,
+      options.width,
+    );
     while (lines.length > options.maxLines && size > 10) {
       size -= 1;
-      lines = this.wrapText(this.normalizeText(text), font, size, options.width);
+      lines = this.wrapText(
+        this.normalizeText(text),
+        font,
+        size,
+        options.width,
+      );
     }
     const lineHeight = size * options.leading;
     let y = options.y + (lines.length * lineHeight) / 2 - size;
     for (const line of lines) {
       page.drawText(line, {
         x: options.x + (options.width - font.widthOfTextAtSize(line, size)) / 2,
-        y, size, font, color: this.hexToRgb(INK),
+        y,
+        size,
+        font,
+        color: this.hexToRgb(INK),
       });
       y -= lineHeight;
     }
+  }
+
+  private drawBrandLogo(
+    page: PdfPage,
+    logoImage: PDFImage | null,
+    x: number,
+    y: number,
+    maxWidth: number,
+    maxHeight: number,
+    font: PDFFont,
+    fallbackScale: number,
+  ) {
+    if (!logoImage) {
+      this.drawBoekerelloLogo(page, x, y, font, fallbackScale);
+      return;
+    }
+
+    const scale = Math.min(maxWidth / logoImage.width, maxHeight / logoImage.height);
+    const width = logoImage.width * scale;
+    const height = logoImage.height * scale;
+    page.drawImage(logoImage, {
+      x: x + (maxWidth - width) / 2,
+      y: y + (maxHeight - height) / 2,
+      width,
+      height,
+    });
   }
 
   private drawBoekerelloLogo(
@@ -520,24 +701,72 @@ export class PdfGenerationService {
   ) {
     const rocketX = x + 10 * scale;
     const rocketY = y - 4 * scale;
-    page.drawEllipse({ x: rocketX, y: rocketY + 9 * scale, xScale: 8 * scale, yScale: 18 * scale, color: this.hexToRgb('#E887A1') });
-    page.drawCircle({ x: rocketX, y: rocketY + 14 * scale, size: 3.4 * scale, color: this.hexToRgb('#77C6DD'), borderColor: rgb(1, 1, 1), borderWidth: scale });
-    page.drawSvgPath('M 0 0 L 9 5 L 3 12 Z', { x: rocketX - 10 * scale, y: rocketY + 2 * scale, scale, color: this.hexToRgb('#AB88D5') });
-    page.drawSvgPath('M 0 0 L -9 5 L -3 12 Z', { x: rocketX + 10 * scale, y: rocketY + 2 * scale, scale, color: this.hexToRgb('#71B893') });
-    page.drawSvgPath('M 0 0 L 4 0 L 2 8 Z', { x: rocketX - 2 * scale, y: rocketY - 5 * scale, scale, color: this.hexToRgb('#F2B84B') });
-    const letters = [['B', '#E889A4'], ['o', '#E6AC4D'], ['o', '#75BFA1'], ['k', '#6FAFD5'], ['e', '#B08BCE'], ['r', '#79B48D'], ['e', '#E1A354'], ['l', '#83B7DA'], ['l', '#AF89C2'], ['o', '#E889A4']] as const;
+    page.drawEllipse({
+      x: rocketX,
+      y: rocketY + 9 * scale,
+      xScale: 8 * scale,
+      yScale: 18 * scale,
+      color: this.hexToRgb('#E887A1'),
+    });
+    page.drawCircle({
+      x: rocketX,
+      y: rocketY + 14 * scale,
+      size: 3.4 * scale,
+      color: this.hexToRgb('#77C6DD'),
+      borderColor: rgb(1, 1, 1),
+      borderWidth: scale,
+    });
+    page.drawSvgPath('M 0 0 L 9 5 L 3 12 Z', {
+      x: rocketX - 10 * scale,
+      y: rocketY + 2 * scale,
+      scale,
+      color: this.hexToRgb('#AB88D5'),
+    });
+    page.drawSvgPath('M 0 0 L -9 5 L -3 12 Z', {
+      x: rocketX + 10 * scale,
+      y: rocketY + 2 * scale,
+      scale,
+      color: this.hexToRgb('#71B893'),
+    });
+    page.drawSvgPath('M 0 0 L 4 0 L 2 8 Z', {
+      x: rocketX - 2 * scale,
+      y: rocketY - 5 * scale,
+      scale,
+      color: this.hexToRgb('#F2B84B'),
+    });
+    const letters = [
+      ['B', '#E889A4'],
+      ['o', '#E6AC4D'],
+      ['o', '#75BFA1'],
+      ['k', '#6FAFD5'],
+      ['e', '#B08BCE'],
+      ['r', '#79B48D'],
+      ['e', '#E1A354'],
+      ['l', '#83B7DA'],
+      ['l', '#AF89C2'],
+      ['o', '#E889A4'],
+    ] as const;
     let cursor = x + 25 * scale;
     const size = 16 * scale;
     for (const [letter, color] of letters) {
       page.drawText(letter, {
-        x: cursor, y: y - 7 * scale, size, font,
+        x: cursor,
+        y: y - 7 * scale,
+        size,
+        font,
         color: this.hexToRgb(color),
       });
       cursor += font.widthOfTextAtSize(letter, size) + 0.5 * scale;
     }
   }
 
-  private drawStar(page: PdfPage, x: number, y: number, scale: number, color: string) {
+  private drawStar(
+    page: PdfPage,
+    x: number,
+    y: number,
+    scale: number,
+    color: string,
+  ) {
     page.drawSvgPath(
       'M 10 0 L 12.5 7.3 L 20 7.5 L 14 12 L 16 19.5 L 10 15 L 4 19.5 L 6 12 L 0 7.5 L 7.5 7.3 Z',
       { x, y, scale, color: this.hexToRgb(color), opacity: 0.9 },
@@ -555,15 +784,27 @@ export class PdfGenerationService {
     const scale = Math.max(width / image.width, height / image.height);
     const imageWidth = image.width * scale;
     const imageHeight = image.height * scale;
-    page.pushOperators(pushGraphicsState(), rectangle(x, y, width, height), clip(), endPath());
+    page.pushOperators(
+      pushGraphicsState(),
+      rectangle(x, y, width, height),
+      clip(),
+      endPath(),
+    );
     page.drawImage(image, {
-      x: x + (width - imageWidth) / 2, y: y + (height - imageHeight) / 2,
-      width: imageWidth, height: imageHeight,
+      x: x + (width - imageWidth) / 2,
+      y: y + (height - imageHeight) / 2,
+      width: imageWidth,
+      height: imageHeight,
     });
     page.pushOperators(popGraphicsState());
   }
 
-  private wrapParagraphs(text: string, font: PDFFont, size: number, maxWidth: number) {
+  private wrapParagraphs(
+    text: string,
+    font: PDFFont,
+    size: number,
+    maxWidth: number,
+  ) {
     return text
       .split(/\r?\n\s*\r?\n/)
       .filter(Boolean)
@@ -574,7 +815,12 @@ export class PdfGenerationService {
     return paragraphs.reduce((sum, lines) => sum + lines.length, 0);
   }
 
-  private wrapText(text: string, font: PDFFont, size: number, maxWidth: number) {
+  private wrapText(
+    text: string,
+    font: PDFFont,
+    size: number,
+    maxWidth: number,
+  ) {
     const lines: string[] = [];
     for (const paragraph of text.split(/\r?\n/)) {
       const words = paragraph.split(/\s+/).filter(Boolean);
@@ -582,7 +828,8 @@ export class PdfGenerationService {
       let line = '';
       for (const word of words) {
         const candidate = line ? `${line} ${word}` : word;
-        if (font.widthOfTextAtSize(candidate, size) <= maxWidth) line = candidate;
+        if (font.widthOfTextAtSize(candidate, size) <= maxWidth)
+          line = candidate;
         else {
           if (line) lines.push(line);
           line = word;
@@ -593,7 +840,10 @@ export class PdfGenerationService {
     return lines;
   }
 
-  private async embedRemoteImage(pdf: PDFDocument, url?: string): Promise<PDFImage | null> {
+  private async embedRemoteImage(
+    pdf: PDFDocument,
+    url?: string,
+  ): Promise<PDFImage | null> {
     if (!url) return null;
     try {
       const parsed = new URL(url);
@@ -601,11 +851,21 @@ export class PdfGenerationService {
         throw new Error('Illustration URL must use HTTP or HTTPS');
       }
       const response = await axios.get<ArrayBuffer>(url, {
-        responseType: 'arraybuffer', timeout: 45_000, maxContentLength: 25 * 1024 * 1024,
+        responseType: 'arraybuffer',
+        timeout: 45_000,
+        maxContentLength: 25 * 1024 * 1024,
       });
       const bytes = Buffer.from(response.data);
-      const isPng = bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
-      const isJpeg = bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+      const isPng =
+        bytes.length >= 8 &&
+        bytes
+          .subarray(0, 8)
+          .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+      const isJpeg =
+        bytes.length >= 3 &&
+        bytes[0] === 0xff &&
+        bytes[1] === 0xd8 &&
+        bytes[2] === 0xff;
       if (isPng) return pdf.embedPng(bytes);
       if (isJpeg) return pdf.embedJpg(bytes);
       throw new Error('Only PNG and JPEG illustrations can be exported to PDF');
@@ -614,7 +874,9 @@ export class PdfGenerationService {
         `Unable to include illustration in PDF: ${url}`,
         error instanceof Error ? error.stack : undefined,
       );
-      throw new BadRequestException('One or more book illustrations could not be prepared for download.');
+      throw new BadRequestException(
+        'One or more book illustrations could not be prepared for download.',
+      );
     }
   }
 
