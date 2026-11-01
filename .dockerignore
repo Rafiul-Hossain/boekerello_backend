@@ -13,7 +13,6 @@ README.md
 .eslintrc*
 .prettierrc
 eslint.config.mjs
-nest-cli.json
 
 test
 coverage

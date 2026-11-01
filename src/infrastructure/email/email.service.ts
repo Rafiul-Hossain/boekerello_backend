@@ -52,7 +52,7 @@ export class EmailService implements OnModuleInit {
   async sendOtpEmail(to: string, otp: string): Promise<void> {
     try {
       await this.transporter.sendMail({
-        from: `"App" <${this.configService.get<string>('email.from')}>`,
+        from: `"Boekerello" <${this.configService.get<string>('email.from')}>`,
         to,
         subject: 'Password Reset OTP',
         html: this.otpTemplate(otp),
