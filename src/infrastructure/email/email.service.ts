@@ -2,6 +2,7 @@ import { Injectable, OnModuleInit, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
 import { Transporter } from 'nodemailer';
+import { join } from 'path';
 
 @Injectable()
 export class EmailService implements OnModuleInit {
@@ -55,6 +56,21 @@ export class EmailService implements OnModuleInit {
         to,
         subject: 'Password Reset OTP',
         html: this.otpTemplate(otp),
+        attachments: [
+          {
+            filename: 'bookerello-logo.png',
+            path: join(__dirname, '../../assets/email/bookerello-logo.png'),
+            cid: 'bookerello-logo',
+          },
+          {
+            filename: 'reset-password-email-hero.png',
+            path: join(
+              __dirname,
+              '../../assets/email/reset-password-email-hero.png',
+            ),
+            cid: 'reset-password-email-hero',
+          },
+        ],
       });
     } catch (error) {
       this.logger.error('Failed to send OTP email', error);
@@ -152,23 +168,44 @@ export class EmailService implements OnModuleInit {
     return `
       <!DOCTYPE html><html><head><meta charset="UTF-8"/>
       <style>
-        body{font-family:Arial,sans-serif;background:#f4f4f4;margin:0;padding:0}
-        .container{max-width:600px;margin:40px auto;background:#fff;border-radius:8px;overflow:hidden}
-        .header{background:#4f46e5;padding:24px;text-align:center}
-        .header h1{color:#fff;margin:0;font-size:24px}
-        .body{padding:32px;text-align:center}
-        .otp{font-size:40px;font-weight:bold;color:#4f46e5;letter-spacing:8px;margin:24px 0}
-        .footer{text-align:center;padding:16px;font-size:12px;color:#9ca3af}
+        body{font-family:Arial,Helvetica,sans-serif;background:#fbf8f6;margin:0;padding:24px 12px;color:#4a2358}
+        .container{max-width:660px;margin:0 auto;background:#fff;border:1px solid #eee5df;border-radius:18px;overflow:hidden;box-shadow:0 6px 24px rgba(91,43,104,.10)}
+        .header{padding:22px 32px 4px;text-align:center;background:#fff}
+        .brand{width:250px;max-width:76%;height:auto;display:block;margin:0 auto}
+        .art-table,.title-table{width:100%;border-collapse:collapse;border-spacing:0}
+        .hero-cell{padding:0;text-align:center}
+        .hero{width:100%;max-width:620px;height:auto;display:block;margin:0 auto}
+        .star{color:#ffc21e;font-size:48px;font-weight:bold;line-height:1}
+        .triangle{color:#bd78df;font-size:39px;line-height:1}
+        .body{padding:0 36px 34px;text-align:center}
+        h1{margin:0;color:#691489;font-size:44px;font-weight:900;line-height:1.1;letter-spacing:-.6px}
+        .intro{margin:18px 0 10px;color:#61206f;font-size:18px;line-height:1.55}
+        .otp{box-sizing:border-box;width:100%;margin:10px auto 16px;padding:14px 18px;border:2px solid #f5b51b;border-radius:24px;background:#fff9e9;color:#691489;font-size:42px;font-weight:800;letter-spacing:10px;line-height:1.1}
+        .expiry{margin:0;color:#61206f;font-size:17px;line-height:1.55}
+        .notice{margin:16px 0 0;color:#61206f;font-size:15px;line-height:1.55}
+        .footer{padding:23px 24px;background:linear-gradient(105deg,#e7c7f5 0%,#f9e6f1 45%,#ffe1a0 100%);text-align:center;color:#7a5c81;font-size:12px}
+        @media only screen and (max-width:480px){body{padding:10px 6px}.header{padding:18px 20px 2px}.body{padding:0 20px 28px}h1{font-size:34px}.intro{font-size:16px}.otp{font-size:32px;letter-spacing:6px}.star{font-size:35px}.triangle{font-size:29px}}
       </style></head>
       <body><div class="container">
-        <div class="header"><h1>Password Reset</h1></div>
+        <div class="header"><img class="brand" src="cid:bookerello-logo" alt="Boekerello" /></div>
+        <table role="presentation" class="art-table"><tr>
+          <td width="10%" align="center" valign="middle"><span class="star">★</span></td>
+          <td width="80%" class="hero-cell"><img class="hero" src="cid:reset-password-email-hero" alt="A child and dog enjoying a magical storybook" /></td>
+          <td width="10%" align="center" valign="middle"><span class="triangle">▲</span></td>
+        </tr></table>
         <div class="body">
-          <p>Your OTP code is:</p>
+          <h1>Password Reset</h1>
+          <table role="presentation" class="art-table"><tr>
+            <td width="16%" align="center"><span class="triangle">▲</span></td>
+            <td width="68%">&nbsp;</td>
+            <td width="16%" align="center"><span class="star">★</span></td>
+          </tr></table>
+          <p class="intro">Your OTP code is:</p>
           <div class="otp">${otp}</div>
-          <p>This code expires in <strong>15 minutes</strong>.</p>
-          <p>If you did not request this, please ignore this email.</p>
+          <p class="expiry">This code expires in <strong>15 minutes</strong>.</p>
+          <p class="notice">If you did not request this, please ignore this email.</p>
         </div>
-        <div class="footer">© ${new Date().getFullYear()} Your App. All rights reserved.</div>
+        <div class="footer">© ${new Date().getFullYear()} Boekerello. All rights reserved.</div>
       </div></body></html>`;
   }
 }
