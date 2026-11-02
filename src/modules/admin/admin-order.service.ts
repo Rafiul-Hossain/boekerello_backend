@@ -63,7 +63,7 @@ export class AdminOrderService {
       .sort({ createdAt: -1 });
 
     // search by customer name/email requires a lookup — using populate + in-memory filter
-    // for simplicity here; for large datasets this should become an aggregation $lookup instead
+    // for simplicity here; for large datasets this should become an aggregation $lookup instead 
     let orders = await query.exec();
     if (search) {
       const s = search.toLowerCase();
