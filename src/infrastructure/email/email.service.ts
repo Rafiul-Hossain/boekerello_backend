@@ -33,7 +33,7 @@ export class EmailService implements OnModuleInit {
     const frontendUrl =
       this.configService.get<string>('FRONTEND_URL') ||
       'https://boekerello.com';
-    const bookUrl = `${frontendUrl}/books/${bookId}`;
+    const bookUrl = `${frontendUrl}/story-books/book-details/${bookId}`;
     const reviewUrl = `${frontendUrl}/reviews`;
 
     try {
@@ -42,6 +42,18 @@ export class EmailService implements OnModuleInit {
         to,
         subject: '🎉 Your personalised storybook is ready!',
         html: this.bookGeneratedTemplate(userName, bookTitle, bookUrl, reviewUrl),
+        attachments: [
+          {
+            filename: 'bookerello-logo.png',
+            path: join(__dirname, '../../assets/email/bookerello-logo.png'),
+            cid: 'bookerello-logo',
+          },
+          {
+            filename: 'book-generated-hero-v2.png',
+            path: join(__dirname, '../../assets/email/book-generated-hero-v2.png'),
+            cid: 'book-generated-hero-v2',
+          },
+        ],
       });
     } catch (error) {
       this.logger.error('Failed to send book generated email', error);
@@ -100,7 +112,18 @@ export class EmailService implements OnModuleInit {
     bookUrl: string,
     reviewUrl: string,
   ): string {
-    const firstName = (userName || 'there').split(' ')[0];
+    const escapeHtml = (value: string) =>
+      value.replace(/[&<>'"]/g, (character) =>
+        ({
+          '&': '&amp;',
+          '<': '&lt;',
+          '>': '&gt;',
+          "'": '&#39;',
+          '"': '&quot;',
+        })[character] || character,
+      );
+    const firstName = escapeHtml((userName || 'there').split(' ')[0]);
+    const safeBookTitle = escapeHtml(bookTitle || 'Your Storybook');
     return `
 <!DOCTYPE html>
 <html lang="en">
@@ -109,57 +132,62 @@ export class EmailService implements OnModuleInit {
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
   <title>Your Storybook is Ready!</title>
   <style>
-    body{margin:0;padding:0;background:#fdf6f0;font-family:'Segoe UI',Arial,sans-serif}
-    .wrap{max-width:600px;margin:40px auto;background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,0.08)}
-    .hero{background:linear-gradient(135deg,#f9a8d4 0%,#fbcfe8 50%,#fde68a 100%);padding:48px 32px;text-align:center}
-    .hero-emoji{font-size:64px;display:block;margin-bottom:12px}
-    .hero h1{margin:0;font-size:28px;color:#7c3d6e;font-weight:800;line-height:1.3}
-    .body{padding:36px 40px}
-    .body p{margin:0 0 16px;font-size:15px;color:#4a4a4a;line-height:1.7}
-    .book-title{background:#fdf2f8;border-left:4px solid #e879a0;border-radius:0 8px 8px 0;padding:14px 20px;margin:20px 0;font-size:16px;font-weight:700;color:#7c3d6e}
-    .btn{display:inline-block;background:linear-gradient(135deg,#e879a0,#f472b6);color:#ffffff!important;text-decoration:none;padding:14px 36px;border-radius:50px;font-size:15px;font-weight:700;margin:8px 4px;box-shadow:0 4px 12px rgba(232,121,160,0.4)}
-    .btn-outline{display:inline-block;border:2px solid #e879a0;color:#e879a0!important;text-decoration:none;padding:12px 32px;border-radius:50px;font-size:14px;font-weight:600;margin:8px 4px}
-    .cta-block{text-align:center;margin:28px 0}
-    .divider{height:1px;background:#f3e8ee;margin:28px 0}
-    .review-box{background:#fdf6f0;border-radius:12px;padding:24px;text-align:center;margin-top:20px}
-    .review-box h3{margin:0 0 8px;color:#7c3d6e;font-size:17px}
-    .review-box p{margin:0 0 16px;font-size:14px;color:#6b6b6b}
-    .stars{font-size:28px;margin-bottom:12px}
-    .footer{background:#fdf2f8;padding:20px 32px;text-align:center}
-    .footer p{margin:4px 0;font-size:12px;color:#9ca3af}
-    .footer a{color:#e879a0;text-decoration:none}
+    body{margin:0;padding:0;background:#ffffff;color:#1a2748;font-family:Arial,Helvetica,sans-serif}
+    table{border-spacing:0;border-collapse:collapse}
+    .wrap{width:100%;max-width:560px;margin:0 auto;background:#fffdfb;border:1px solid #f1e4e0}
+    .hero{position:relative;overflow:hidden;padding:16px 24px 0;text-align:center;background:#fffdfb}
+    .brand{display:block;width:158px;height:auto;margin:0 auto 2px}
+    .hero-art{display:block;width:100%;max-width:330px;height:auto;margin:0 auto -15px}
+    .body{padding:0 40px 25px}
+    h1{margin:0;text-align:center;color:#14254b;font-size:30px;font-weight:800;line-height:1.12;letter-spacing:-.4px}
+    .intro{margin:17px 0 0;font-size:14px;line-height:1.52;color:#202d4a}
+    .book-title{margin:17px 0 10px;padding:11px 15px;border-left:4px solid #f68aa7;border-radius:0 10px 10px 0;background:#fff0f4;color:#52224d;font-size:15px;font-weight:700;line-height:1.35}
+    .details{margin:0;font-size:13px;line-height:1.5;color:#202d4a}
+    .cta{text-align:center;padding:15px 0 10px}
+    .btn{display:block;box-sizing:border-box;width:100%;max-width:255px;margin:0 auto 9px;padding:11px 18px;border-radius:28px;background:#ec3678;color:#ffffff!important;font-size:15px;font-weight:700;line-height:1.15;text-align:center;text-decoration:none;box-shadow:0 4px 10px rgba(236,54,120,.2)}
+    .review{margin:7px 0 19px;padding:18px 16px;border-radius:16px;background:#fff7f1;text-align:center}
+    .stars{margin:0 0 3px;color:#ffbf18;font-size:23px;letter-spacing:1px;line-height:1}
+    .review h2{margin:3px 0 6px;color:#452142;font-size:17px;line-height:1.2}
+    .review p{margin:0 auto 12px;max-width:390px;color:#313957;font-size:12px;line-height:1.45}
+    .review-btn{display:inline-block;padding:8px 22px;border:1.5px solid #ec3678;border-radius:24px;color:#dd2e70!important;font-size:12px;font-weight:700;text-decoration:none}
+    .help{margin:0;padding:0 0 17px;border-bottom:1px solid #f2e6e1;color:#657086;font-size:10px;line-height:1.55;text-align:center}
+    .footer{padding:16px 26px 18px;background:#fff0f4;color:#6e7083;font-size:9px;line-height:1.6;text-align:center}
+    .footer p{margin:0}
+    .footer strong,.footer a{color:#df3474;text-decoration:none}
+    @media only screen and (max-width:480px){.hero{padding:14px 14px 0}.brand{width:142px}.hero-art{max-width:300px}.body{padding:0 22px 22px}h1{font-size:26px}.intro{font-size:14px}.book-title{font-size:14px}.btn{font-size:15px}.review{padding:17px 13px}}
   </style>
 </head>
 <body>
-<div class="wrap">
-  <div class="hero">
-    <span class="hero-emoji">📖✨</span>
-    <h1>Your personalised storybook<br/>is ready, ${firstName}!</h1>
-  </div>
-  <div class="body">
-    <p>Hi <strong>${firstName}</strong>,</p>
-    <p>Great news — your personalised storybook has been created and is waiting for you!</p>
-    <div class="book-title">📚 ${bookTitle || 'Your Storybook'}</div>
-    <p>Click the button below to view, read, and download your book:</p>
-    <div class="cta-block">
-      <a href="${bookUrl}" class="btn">View My Book →</a>
-    </div>
-    <div class="divider"></div>
-    <div class="review-box">
-      <div class="stars">⭐⭐⭐⭐⭐</div>
-      <h3>Did you love your book?</h3>
-      <p>Help other families discover Boekerello by sharing your experience. It only takes a minute!</p>
-      <a href="${reviewUrl}" class="btn-outline">Share My Review</a>
-    </div>
-    <div class="divider"></div>
-    <p style="font-size:13px;color:#9ca3af">If you have any questions or need help, just reply to this email — we are happy to assist.</p>
-  </div>
-  <div class="footer">
-    <p><strong style="color:#e879a0">Boekerello</strong> — Personalised storybooks for every family</p>
-    <p>© ${new Date().getFullYear()} Boekerello. All rights reserved.</p>
-    <p><a href="https://boekerello.com">boekerello.com</a></p>
-  </div>
-</div>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" style="padding:24px 10px">
+    <table role="presentation" class="wrap" width="560" cellpadding="0" cellspacing="0" border="0">
+      <tr><td class="hero">
+        <img class="brand" src="cid:bookerello-logo" alt="Boekerello" />
+        <img class="hero-art" src="cid:book-generated-hero-v2" alt="A magical storybook launching a rocket" />
+      </td></tr>
+      <tr><td class="body">
+        <h1>Your personalised<br/>storybook is ready, ${firstName}!</h1>
+        <p class="intro">Hi ${firstName},<br/><br/>Great news — your personalised storybook has been created and is waiting for you!</p>
+        <div class="book-title">📚 &nbsp;${safeBookTitle}</div>
+        <p class="details">Click the button below to view, read, and download your book:</p>
+        <div class="cta">
+          <a href="${bookUrl}" class="btn">View My Book&nbsp; →</a>
+          <a href="${bookUrl}" class="btn">Download My Book&nbsp; ↓</a>
+        </div>
+        <div class="review">
+          <div class="stars">★★★★★</div>
+          <h2>Did you love your book?</h2>
+          <p>Help other families discover Boekerello by sharing your experience. It only takes a minute!</p>
+          <a href="${reviewUrl}" class="review-btn">Share My Review</a>
+        </div>
+        <p class="help">If you have any questions or need help, just reply to this email — we are happy to assist.</p>
+      </td></tr>
+      <tr><td class="footer">
+        <p><strong>Boekerello</strong> — Personalised storybooks for every family</p>
+        <p>© ${new Date().getFullYear()} Boekerello. All rights reserved.</p>
+        <p><a href="https://boekerello.com">boekerello.com</a></p>
+      </td></tr>
+    </table>
+  </td></tr></table>
 </body>
 </html>`;
   }
