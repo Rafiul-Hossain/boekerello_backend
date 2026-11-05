@@ -24,6 +24,11 @@ export class PrintOrder {
   @Prop({ index: true })
   stripeSessionId?: string;
 
+  // Preserves the notification recipient when an older user reference cannot
+  // be populated later during a shipping-status update.
+  @Prop({ lowercase: true, trim: true })
+  customerEmail?: string;
+
   @Prop()
   paidAt?: Date;
 

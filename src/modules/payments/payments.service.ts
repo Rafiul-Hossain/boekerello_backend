@@ -168,6 +168,7 @@ export class PaymentsService {
       status: PrintOrderStatus.PAYMENT_PENDING,
     });
 
+    const customerEmail = await this.getEmail(userId);
     const orders = await this.printOrderModel.insertMany(
       checkoutItems.map((item) => ({
         user: userId,
@@ -177,6 +178,7 @@ export class PaymentsService {
         totalAmount: item.subtotal,
         shippingAddress: dto.shippingAddress,
         status: PrintOrderStatus.PAYMENT_PENDING,
+        customerEmail,
       })),
     );
     const orderIds = orders.map((o) => o._id);
@@ -184,7 +186,7 @@ export class PaymentsService {
     try {
       const session = await this.stripe.checkout.sessions.create({
         mode: 'payment',
-        customer_email: await this.getEmail(userId),
+        customer_email: customerEmail,
         line_items: checkoutItems.map((item) => ({
           quantity: item.quantity,
           price_data: {
@@ -262,10 +264,21 @@ export class PaymentsService {
 
   private async fulfilPrint(session: Stripe.Checkout.Session) {
     const userId = session.metadata?.userId;
+    const checkoutEmail =
+      session.customer_details?.email ?? session.customer_email ?? undefined;
+    const paymentUpdate: {
+      status: PrintOrderStatus;
+      paidAt: Date;
+      customerEmail?: string;
+    } = {
+      status: PrintOrderStatus.PRINTING,
+      paidAt: new Date(),
+    };
+    if (checkoutEmail) paymentUpdate.customerEmail = checkoutEmail;
 
     const result = await this.printOrderModel.updateMany(
       { stripeSessionId: session.id, status: PrintOrderStatus.PAYMENT_PENDING },
-      { $set: { status: PrintOrderStatus.PRINTING, paidAt: new Date() } },
+      { $set: paymentUpdate },
     );
 
     if (result.matchedCount === 0) {
@@ -291,12 +304,18 @@ export class PaymentsService {
       await Promise.all(
         paidOrders.map(async (order: any) => {
           const customer = order.user;
-          if (!customer?.email) return;
+          const recipient = customer?.email || order.customerEmail;
+          if (!recipient) {
+            this.logger.warn(
+              `No customer email available for print order ${order._id}`,
+            );
+            return;
+          }
 
           await this.emailService
             .sendHardcopyOrderConfirmationEmail({
-              to: customer.email,
-              userName: customer.name,
+              to: recipient,
+              userName: customer?.name,
               orderReference: String(order._id),
               bookTitle: order.book?.title || 'Your personalised storybook',
               quantity: order.quantity,

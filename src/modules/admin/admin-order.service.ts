@@ -120,11 +120,12 @@ export class AdminOrderService {
     ) {
       const customer = order.user as any;
       const book = order.book as any;
-      if (customer?.email) {
+      const recipient = customer?.email || order.customerEmail;
+      if (recipient) {
         await this.emailService
           .sendHardcopyOrderStatusEmail({
-            to: customer.email,
-            userName: customer.name,
+            to: recipient,
+            userName: customer?.name,
             orderReference: String(order._id),
             bookTitle: book?.title || 'Your personalised storybook',
             quantity: order.quantity,
@@ -136,6 +137,10 @@ export class AdminOrderService {
               `Failed to send status email for print order ${order._id}: ${emailError?.message}`,
             ),
           );
+      } else {
+        this.logger.warn(
+          `No customer email available for print order ${order._id}`,
+        );
       }
     }
 
