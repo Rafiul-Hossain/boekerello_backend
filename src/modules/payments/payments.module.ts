@@ -7,6 +7,7 @@ import { User, UserSchema } from '../auth/schemas/user.schema';
 import { BookModule } from '../book/book.module';
 import { CartModule } from '../cart/cart.module';
 import { PrintOrderModule } from '../print-order/print-order.module';
+import { EmailModule } from '../../infrastructure/email/email.module';
 
 @Module({
   imports: [
@@ -17,6 +18,7 @@ import { PrintOrderModule } from '../print-order/print-order.module';
     forwardRef(() => BookModule),
     CartModule,
     PrintOrderModule,
+    EmailModule,
   ],
   controllers: [PaymentsController],
   providers: [PaymentsService],
