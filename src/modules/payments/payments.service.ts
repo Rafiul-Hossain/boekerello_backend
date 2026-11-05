@@ -15,6 +15,7 @@ import { BookStatus } from '../../common/enums/book.enum';
 import { PrintOrderStatus } from '../../common/enums/print-order.enum';
 import { PRICING } from '../../common/constants/pricing.constant';
 import { CreatePrintCheckoutDto } from './dto/create-print-checkout.dto';
+import { EmailService } from '../../infrastructure/email/email.service';
 
 const PAYMENT_TYPE = { GENERATION: 'GENERATION', PRINT: 'PRINT' } as const;
 
@@ -30,6 +31,7 @@ export class PaymentsService {
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
     private readonly bookService: BookService,
     private readonly cartService: CartService,
+    private readonly emailService: EmailService,
     private readonly configService: ConfigService,
   ) {
     this.stripe = new Stripe(
@@ -278,9 +280,39 @@ export class PaymentsService {
       return;
     }
 
-    // modifiedCount 0 means this event was already processed
-    if (result.modifiedCount > 0 && userId) {
-      await this.cartService.clearCart(userId);
+    // modifiedCount 0 means this event was already processed, so do not send
+    // a duplicate confirmation email for a Stripe webhook retry.
+    if (result.modifiedCount > 0) {
+      const paidOrders = await this.printOrderModel
+        .find({ stripeSessionId: session.id, status: PrintOrderStatus.PRINTING })
+        .populate('user', 'name email')
+        .populate('book', 'title');
+
+      await Promise.all(
+        paidOrders.map(async (order: any) => {
+          const customer = order.user;
+          if (!customer?.email) return;
+
+          await this.emailService
+            .sendHardcopyOrderConfirmationEmail({
+              to: customer.email,
+              userName: customer.name,
+              orderReference: String(order._id),
+              bookTitle: order.book?.title || 'Your personalised storybook',
+              quantity: order.quantity,
+              totalAmount: order.totalAmount,
+            })
+            .catch((emailError) =>
+              this.logger.error(
+                `Failed to send hardcopy confirmation for order ${order._id}: ${emailError?.message}`,
+              ),
+            );
+        }),
+      );
+
+      if (userId) {
+        await this.cartService.clearCart(userId);
+      }
     }
   }
 }

@@ -90,6 +90,69 @@ export class EmailService implements OnModuleInit {
     }
   }
 
+  async sendHardcopyOrderConfirmationEmail(options: {
+    to: string;
+    userName?: string;
+    orderReference: string;
+    bookTitle: string;
+    quantity: number;
+    totalAmount: number;
+  }): Promise<void> {
+    await this.sendHardcopyOrderEmail({
+      ...options,
+      status: 'PRINTING',
+      type: 'confirmation',
+    });
+  }
+
+  async sendHardcopyOrderStatusEmail(options: {
+    to: string;
+    userName?: string;
+    orderReference: string;
+    bookTitle: string;
+    quantity: number;
+    totalAmount: number;
+    status: 'PRINTING' | 'SHIPPED' | 'DELIVERED';
+  }): Promise<void> {
+    await this.sendHardcopyOrderEmail({ ...options, type: 'status' });
+  }
+
+  private async sendHardcopyOrderEmail(options: {
+    to: string;
+    userName?: string;
+    orderReference: string;
+    bookTitle: string;
+    quantity: number;
+    totalAmount: number;
+    status: 'PRINTING' | 'SHIPPED' | 'DELIVERED';
+    type: 'confirmation' | 'status';
+  }): Promise<void> {
+    const copy = this.getHardcopyOrderEmailCopy(options.status, options.type);
+
+    try {
+      await this.transporter.sendMail({
+        from: `"Boekerello" <${this.configService.get<string>('email.from')}>`,
+        to: options.to,
+        subject: copy.subject,
+        html: this.hardcopyOrderTemplate({
+          ...options,
+          ...copy,
+          trackingUrl: this.getHardcopyOrderTrackingUrl(),
+        }),
+        attachments: [
+          {
+            filename: 'bookerello-logo.png',
+            path: join(__dirname, '../../assets/email/bookerello-logo.png'),
+            cid: 'bookerello-logo',
+          },
+        ],
+      });
+    } catch (error) {
+      this.logger.error('Failed to send hardcopy order email', error);
+      throw error;
+    }
+  }
+
   async sendEmail(options: {
     to: string;
     subject: string;
@@ -104,6 +167,138 @@ export class EmailService implements OnModuleInit {
       this.logger.error('Failed to send email', error);
       throw error;
     }
+  }
+
+  private getHardcopyOrderEmailCopy(
+    status: 'PRINTING' | 'SHIPPED' | 'DELIVERED',
+    type: 'confirmation' | 'status',
+  ) {
+    if (type === 'confirmation') {
+      return {
+        subject: '✅ Your Boekerello hardcover order is confirmed',
+        badge: 'Hardcover Order Confirmed',
+        heading: 'Your hardcover payment was successful!',
+        description:
+          'Thank you! We have received your payment and are preparing your personalised book for print.',
+        statusLabel: 'Paid · Preparing for print',
+        notice:
+          'We will email you again as soon as your book is on its way.',
+      };
+    }
+
+    const statusCopy = {
+      PRINTING: {
+        subject: '🖨️ Update: your Boekerello book is being printed',
+        badge: 'Order Update',
+        heading: 'Your hardcover book is being printed!',
+        description:
+          'Your order is now with our print team and is being carefully prepared.',
+        statusLabel: 'Printing in progress',
+        notice: 'We will email you again when your order has been shipped.',
+      },
+      SHIPPED: {
+        subject: '📦 Your Boekerello hardcover order is on its way',
+        badge: 'Order Shipped',
+        heading: 'Your hardcover book is on its way!',
+        description:
+          'Great news — your personalised book has been printed and handed to the delivery service.',
+        statusLabel: 'Shipped',
+        notice: 'You will receive one final email when your order is delivered.',
+      },
+      DELIVERED: {
+        subject: '🎉 Your Boekerello hardcover order has been delivered',
+        badge: 'Order Delivered',
+        heading: 'Your hardcover book has been delivered!',
+        description:
+          'We hope your family enjoys every page of your personalised storybook.',
+        statusLabel: 'Delivered',
+        notice: 'Thank you for creating a magical story with Boekerello.',
+      },
+    } as const;
+
+    return statusCopy[status];
+  }
+
+  private getHardcopyOrderTrackingUrl(): string {
+    const frontendUrl = this.configService.get<string>('app.frontendUrl');
+    const baseUrl =
+      frontendUrl && frontendUrl !== '*' && /^https?:\/\//.test(frontendUrl)
+        ? frontendUrl
+        : 'https://boekerello.com';
+    return `${baseUrl.replace(/\/+$/, '')}/setting/ordered-book`;
+  }
+
+  private hardcopyOrderTemplate(options: {
+    userName?: string;
+    orderReference: string;
+    bookTitle: string;
+    quantity: number;
+    totalAmount: number;
+    trackingUrl: string;
+    badge: string;
+    heading: string;
+    description: string;
+    statusLabel: string;
+    notice: string;
+  }): string {
+    const escapeHtml = (value: string) =>
+      value.replace(/[&<>'"]/g, (character) =>
+        ({
+          '&': '&amp;',
+          '<': '&lt;',
+          '>': '&gt;',
+          "'": '&#39;',
+          '"': '&quot;',
+        })[character] || character,
+      );
+    const firstName = escapeHtml((options.userName || 'there').split(' ')[0]);
+    const safeTitle = escapeHtml(options.bookTitle || 'Your personalised storybook');
+    const safeReference = escapeHtml(options.orderReference);
+    const safeTrackingUrl = escapeHtml(options.trackingUrl);
+    const total = `€${Number(options.totalAmount || 0).toFixed(2)}`;
+
+    return `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>${escapeHtml(options.heading)}</title>
+  <style>
+    body{margin:0;padding:0;background:#fff8f7;color:#24345f;font-family:Arial,Helvetica,sans-serif}
+    table{border-spacing:0;border-collapse:collapse}.wrap{width:100%;max-width:600px;margin:0 auto;background:#fffdfd;border:1px solid #f7dfe4;border-radius:26px;overflow:hidden}.hero{padding:24px 28px 14px;text-align:center;background:linear-gradient(135deg,#fff3f5 0%,#fffaf0 100%)}.brand{display:block;width:160px;height:auto;margin:0 auto 16px}.check{display:inline-block;width:48px;height:48px;line-height:48px;border-radius:16px;background:#dff8e8;color:#19ad63;font-size:30px;font-weight:bold}.badge{display:inline-block;margin:12px 0 0;padding:7px 15px;border-radius:18px;background:#dcf8e7;color:#169956;font-size:13px;font-weight:700}.hero h1{margin:14px 0 7px;color:#1c3268;font-size:29px;line-height:1.15}.hero p{max-width:450px;margin:0 auto;color:#52617f;font-size:14px;line-height:1.5}.rocket{margin:13px 0 0;font-size:46px;line-height:1}.body{padding:20px 28px 28px}.order-box{border:1px solid #efcfe0;border-radius:14px;overflow:hidden}.order-box h2{margin:0;padding:12px 16px;background:#fff6fa;color:#6c286d;font-size:13px;text-transform:uppercase}.row{border-top:1px solid #f3e5ec}.label,.value{padding:10px 15px;font-size:13px;line-height:1.35}.label{width:42%;color:#626b80;font-weight:700}.value{color:#263554}.paid{color:#129856;font-weight:700}.notice{margin:17px 0 19px;padding:13px 15px;border-radius:12px;background:#fff2d8;color:#714a81;font-size:13px;font-weight:700;line-height:1.45;text-align:center}.btn{display:inline-block;padding:12px 22px;border-radius:24px;background:#ec3678;color:#fff!important;font-size:14px;font-weight:700;text-decoration:none}.footer{padding:17px 24px;background:#fff2f5;color:#757082;font-size:10px;line-height:1.5;text-align:center}.footer p{margin:0}.footer strong{color:#df3474}@media only screen and (max-width:480px){.hero{padding:20px 16px 12px}.body{padding:16px 14px 22px}.hero h1{font-size:25px}.label,.value{padding:9px 10px;font-size:12px}.brand{width:145px}}
+  </style>
+</head>
+<body>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" style="padding:24px 10px">
+    <table role="presentation" class="wrap" width="600" cellpadding="0" cellspacing="0" border="0">
+      <tr><td class="hero">
+        <img class="brand" src="cid:bookerello-logo" alt="Boekerello" />
+        <div class="check">✓</div><br/>
+        <span class="badge">${escapeHtml(options.badge)}</span>
+        <h1>${escapeHtml(options.heading)}</h1>
+        <p>Hi ${firstName},<br/>${escapeHtml(options.description)}</p>
+        <div class="rocket">📚✨</div>
+      </td></tr>
+      <tr><td class="body">
+        <div class="order-box">
+          <h2>Order information</h2>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+            <tr class="row"><td class="label">Order reference</td><td class="value">${safeReference}</td></tr>
+            <tr class="row"><td class="label">Book</td><td class="value">${safeTitle}</td></tr>
+            <tr class="row"><td class="label">Quantity</td><td class="value">${options.quantity}</td></tr>
+            <tr class="row"><td class="label">Payment status</td><td class="value paid">● ${escapeHtml(options.statusLabel)}</td></tr>
+            <tr class="row"><td class="label">Total paid</td><td class="value">${total}</td></tr>
+          </table>
+        </div>
+        <p class="notice">🚚 &nbsp;${escapeHtml(options.notice)}</p>
+        <div style="text-align:center"><a href="${safeTrackingUrl}" class="btn">View order status</a></div>
+      </td></tr>
+      <tr><td class="footer"><p><strong>Boekerello</strong> — Personalised storybooks for every family</p><p>Need help? Reply to this email and we will be happy to assist.</p></td></tr>
+    </table>
+  </td></tr></table>
+</body>
+</html>`;
   }
 
   private bookGeneratedTemplate(
@@ -184,7 +379,7 @@ export class EmailService implements OnModuleInit {
       <tr><td class="footer">
         <p><strong>Boekerello</strong> — Personalised storybooks for every family</p>
         <p>© ${new Date().getFullYear()} Boekerello. All rights reserved.</p>
-        <p><a href="https://boekerello.com">boekerello.com</a></p>
+        <p><a href="https://rikminoodt-website.vercel.app/">boekerello.com</a></p>
       </td></tr>
     </table>
   </td></tr></table>

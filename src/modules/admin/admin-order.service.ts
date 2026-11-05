@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import { Injectable, BadRequestException, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import {
@@ -7,12 +7,16 @@ import {
 } from '../print-order/schemas/print-order.schema';
 import { PrintOrderStatus } from '../../common/enums/print-order.enum';
 import { createPaginationInfo } from '../../common/utils/pagination.util';
+import { EmailService } from '../../infrastructure/email/email.service';
 
 @Injectable()
 export class AdminOrderService {
+  private readonly logger = new Logger(AdminOrderService.name);
+
   constructor(
     @InjectModel(PrintOrder.name)
     private readonly printOrderModel: Model<PrintOrderDocument>,
+    private readonly emailService: EmailService,
   ) {}
 
   /** Cards API */
@@ -90,7 +94,10 @@ export class AdminOrderService {
   }
 
   async updateStatus(id: string, status: PrintOrderStatus) {
-    const order = await this.printOrderModel.findById(id);
+    const order = await this.printOrderModel
+      .findById(id)
+      .populate('user', 'name email')
+      .populate('book', 'title');
     if (!order) throw new BadRequestException('Order not found');
     if (!order.paidAt) {
       throw new BadRequestException('This order has not been paid yet');
@@ -101,8 +108,37 @@ export class AdminOrderService {
       );
     }
 
+    const previousStatus = order.status;
     order.status = status;
     await order.save();
+
+    if (
+      previousStatus !== status &&
+      (status === PrintOrderStatus.PRINTING ||
+        status === PrintOrderStatus.SHIPPED ||
+        status === PrintOrderStatus.DELIVERED)
+    ) {
+      const customer = order.user as any;
+      const book = order.book as any;
+      if (customer?.email) {
+        await this.emailService
+          .sendHardcopyOrderStatusEmail({
+            to: customer.email,
+            userName: customer.name,
+            orderReference: String(order._id),
+            bookTitle: book?.title || 'Your personalised storybook',
+            quantity: order.quantity,
+            totalAmount: order.totalAmount,
+            status,
+          })
+          .catch((emailError) =>
+            this.logger.error(
+              `Failed to send status email for print order ${order._id}: ${emailError?.message}`,
+            ),
+          );
+      }
+    }
+
     return order;
   }
 }
