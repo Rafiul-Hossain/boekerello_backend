@@ -30,6 +30,13 @@ export class UpdatePageDto {
   })
   @IsOptional()
   title?: string;
+
+  @ApiPropertyOptional({
+    description: 'New illustration image URL for the page',
+  })
+  @IsOptional()
+  @IsString()
+  imageUrl?: string;
 }
 
 export class UpdateBookDto {
