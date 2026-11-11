@@ -219,13 +219,14 @@ export class BookController {
       'Download a completed book as a high-quality PDF with original, uncropped illustrations',
   })
   async downloadPdf(
-    @CurrentUser('_id') userId: string,
+    @CurrentUser() user: any,
     @Param('id') id: string,
     @Res({ passthrough: true }) response: Response,
   ) {
     const { buffer, fileName } = await this.bookService.getPdfDownload(
       id,
-      userId,
+      user?._id || user?.id,
+      user?.role,
     );
     response.set({
       'Content-Type': 'application/pdf',
@@ -242,8 +243,8 @@ export class BookController {
   @ApiOperation({
     summary: 'Get one book by id (also used to poll generation status)',
   })
-  async findOne(@CurrentUser('_id') userId: string, @Param('id') id: string) {
-    const book = await this.bookService.findOne(id, userId);
+  async findOne(@CurrentUser() user: any, @Param('id') id: string) {
+    const book = await this.bookService.findOne(id, user?._id || user?.id, user?.role);
     return { message: 'Book fetched successfully', data: book };
   }
 
