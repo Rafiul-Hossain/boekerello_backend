@@ -9,6 +9,7 @@ import { AdminOrderService } from './admin-order.service';
 import { User, UserSchema } from '../auth/schemas/user.schema';
 import { Book, BookSchema } from '../book/schemas/book.schema';
 import { PrintOrderModule } from '../print-order/print-order.module';
+import { EmailModule } from '../../infrastructure/email/email.module';
 
 @Module({
   imports: [
@@ -17,6 +18,7 @@ import { PrintOrderModule } from '../print-order/print-order.module';
       { name: Book.name, schema: BookSchema },
     ]),
     PrintOrderModule, // gives access to PrintOrder model via its exported MongooseModule
+    EmailModule,
   ],
   controllers: [
     AdminDashboardController,

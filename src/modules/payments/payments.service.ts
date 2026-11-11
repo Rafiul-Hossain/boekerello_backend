@@ -15,6 +15,7 @@ import { BookStatus } from '../../common/enums/book.enum';
 import { PrintOrderStatus } from '../../common/enums/print-order.enum';
 import { PRICING } from '../../common/constants/pricing.constant';
 import { CreatePrintCheckoutDto } from './dto/create-print-checkout.dto';
+import { EmailService } from '../../infrastructure/email/email.service';
 
 const PAYMENT_TYPE = { GENERATION: 'GENERATION', PRINT: 'PRINT' } as const;
 
@@ -30,6 +31,7 @@ export class PaymentsService {
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
     private readonly bookService: BookService,
     private readonly cartService: CartService,
+    private readonly emailService: EmailService,
     private readonly configService: ConfigService,
   ) {
     this.stripe = new Stripe(
@@ -166,6 +168,7 @@ export class PaymentsService {
       status: PrintOrderStatus.PAYMENT_PENDING,
     });
 
+    const customerEmail = await this.getEmail(userId);
     const orders = await this.printOrderModel.insertMany(
       checkoutItems.map((item) => ({
         user: userId,
@@ -175,6 +178,7 @@ export class PaymentsService {
         totalAmount: item.subtotal,
         shippingAddress: dto.shippingAddress,
         status: PrintOrderStatus.PAYMENT_PENDING,
+        customerEmail,
       })),
     );
     const orderIds = orders.map((o) => o._id);
@@ -182,7 +186,7 @@ export class PaymentsService {
     try {
       const session = await this.stripe.checkout.sessions.create({
         mode: 'payment',
-        customer_email: await this.getEmail(userId),
+        customer_email: customerEmail,
         line_items: checkoutItems.map((item) => ({
           quantity: item.quantity,
           price_data: {
@@ -260,10 +264,21 @@ export class PaymentsService {
 
   private async fulfilPrint(session: Stripe.Checkout.Session) {
     const userId = session.metadata?.userId;
+    const checkoutEmail =
+      session.customer_details?.email ?? session.customer_email ?? undefined;
+    const paymentUpdate: {
+      status: PrintOrderStatus;
+      paidAt: Date;
+      customerEmail?: string;
+    } = {
+      status: PrintOrderStatus.PRINTING,
+      paidAt: new Date(),
+    };
+    if (checkoutEmail) paymentUpdate.customerEmail = checkoutEmail;
 
     const result = await this.printOrderModel.updateMany(
       { stripeSessionId: session.id, status: PrintOrderStatus.PAYMENT_PENDING },
-      { $set: { status: PrintOrderStatus.PRINTING, paidAt: new Date() } },
+      { $set: paymentUpdate },
     );
 
     if (result.matchedCount === 0) {
@@ -278,9 +293,45 @@ export class PaymentsService {
       return;
     }
 
-    // modifiedCount 0 means this event was already processed
-    if (result.modifiedCount > 0 && userId) {
-      await this.cartService.clearCart(userId);
+    // modifiedCount 0 means this event was already processed, so do not send
+    // a duplicate confirmation email for a Stripe webhook retry.
+    if (result.modifiedCount > 0) {
+      const paidOrders = await this.printOrderModel
+        .find({ stripeSessionId: session.id, status: PrintOrderStatus.PRINTING })
+        .populate('user', 'name email')
+        .populate('book', 'title');
+
+      await Promise.all(
+        paidOrders.map(async (order: any) => {
+          const customer = order.user;
+          const recipient = customer?.email || order.customerEmail;
+          if (!recipient) {
+            this.logger.warn(
+              `No customer email available for print order ${order._id}`,
+            );
+            return;
+          }
+
+          await this.emailService
+            .sendHardcopyOrderConfirmationEmail({
+              to: recipient,
+              userName: customer?.name,
+              orderReference: String(order._id),
+              bookTitle: order.book?.title || 'Your personalised storybook',
+              quantity: order.quantity,
+              totalAmount: order.totalAmount,
+            })
+            .catch((emailError) =>
+              this.logger.error(
+                `Failed to send hardcopy confirmation for order ${order._id}: ${emailError?.message}`,
+              ),
+            );
+        }),
+      );
+
+      if (userId) {
+        await this.cartService.clearCart(userId);
+      }
     }
   }
 }

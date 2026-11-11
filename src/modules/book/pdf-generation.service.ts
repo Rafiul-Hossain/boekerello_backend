@@ -203,12 +203,32 @@ export class PdfGenerationService {
     return book.pages.find((page) => page.kind === 'cover');
   }
 
-  private getWelcomeText(book: PdfBookInput) {
-    return (
-      book.pages.find((page) => page.kind === 'welcome')?.text ||
-      book.foreword ||
-      `Welcome to ${book.title || 'this magical storybook'}. This special adventure was created just for you—turn the page and let the story begin.`
-    );
+  private getWelcomeText(book: PdfBookInput): string {
+    const isSampleDummy = (t?: string) => {
+      if (!t || !t.trim()) return true;
+      const lower = t.toLowerCase();
+      return (
+        lower.includes('sample book') ||
+        lower.includes('voorbeeldboek') ||
+        lower.includes('livre témoin') ||
+        lower.includes('glimpse of what is possible') ||
+        lower.includes('welcome to this magical storybook')
+      );
+    };
+
+    // 1. If welcome page has actual non-dummy text, use it
+    const welcomePageText = book.pages.find((page) => page.kind === 'welcome')?.text?.trim();
+    if (welcomePageText && !isSampleDummy(welcomePageText)) {
+      return welcomePageText;
+    }
+
+    // 2. Otherwise use the book's actual response/foreword if non-dummy
+    const foreword = book.foreword?.trim();
+    if (foreword && !isSampleDummy(foreword)) {
+      return foreword;
+    }
+
+    return '';
   }
 
   private getFinalText(book: PdfBookInput) {
@@ -274,14 +294,19 @@ export class PdfGenerationService {
       color: this.hexToRgb(TEXT_PANEL_PAPER),
     });
     this.drawTextPageDecorations(page, 0, false, STORY_SPREAD_WIDTH);
-    this.drawCenteredTextBlock(page, this.getWelcomeText(book), bodyFont, {
-      x: A4_WIDTH + 82,
-      width: 420,
-      y: 492,
-      size: 18,
-      leading: 1.55,
-      maxLines: 10,
-    });
+
+    const welcomeText = this.getWelcomeText(book);
+    if (welcomeText) {
+      this.drawCenteredTextBlock(page, welcomeText, bodyFont, {
+        x: A4_WIDTH + 82,
+        width: 420,
+        y: 430,
+        size: 17,
+        leading: 1.55,
+        maxLines: 22,
+      });
+    }
+
     this.drawCenteredTextBlock(
       page,
       this.getMadeByLabel(book.language),
@@ -295,15 +320,28 @@ export class PdfGenerationService {
         maxLines: 3,
       },
     );
-    // This is intentionally left blank: it is the reader's write-in/signature
-    // space, not the book creator credit.
+
+    const authorName = book.creatorName?.trim();
+    if (authorName) {
+      const authorFontSize = 16;
+      const textWidth = bodyFont.widthOfTextAtSize(authorName, authorFontSize);
+      const centerX = (253 + 462) / 2;
+      page.drawText(authorName, {
+        x: centerX - textWidth / 2,
+        y: 228,
+        size: authorFontSize,
+        font: bodyFont,
+        color: this.hexToRgb('#242124'),
+      });
+    }
+
     const lineY = 218;
     for (let x = 253; x < 462; x += 4) {
       page.drawLine({
         start: { x, y: lineY },
         end: { x: Math.min(x + 2, 462), y: lineY },
         thickness: 0.8,
-        color: this.hexToRgb('#504B4B'),
+        color: this.hexToRgb('#8A8585'),
       });
     }
   }
