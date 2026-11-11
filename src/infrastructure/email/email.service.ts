@@ -265,8 +265,8 @@ export class EmailService implements OnModuleInit {
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
   <title>${escapeHtml(options.heading)}</title>
   <style>
-    body{margin:0;padding:0;background:#fff8f7;color:#24345f;font-family:Arial,Helvetica,sans-serif}
-    table{border-spacing:0;border-collapse:collapse}.wrap{width:100%;max-width:600px;margin:0 auto;background:#fffdfd;border:1px solid #f7dfe4;border-radius:26px;overflow:hidden}.hero{padding:24px 28px 14px;text-align:center;background:linear-gradient(135deg,#fff3f5 0%,#fffaf0 100%)}.brand{display:block;width:160px;height:auto;margin:0 auto 16px}.check{display:inline-block;width:48px;height:48px;line-height:48px;border-radius:16px;background:#dff8e8;color:#19ad63;font-size:30px;font-weight:bold}.badge{display:inline-block;margin:12px 0 0;padding:7px 15px;border-radius:18px;background:#dcf8e7;color:#169956;font-size:13px;font-weight:700}.hero h1{margin:14px 0 7px;color:#1c3268;font-size:29px;line-height:1.15}.hero p{max-width:450px;margin:0 auto;color:#52617f;font-size:14px;line-height:1.5}.rocket{margin:13px 0 0;font-size:46px;line-height:1}.body{padding:20px 28px 28px}.order-box{border:1px solid #efcfe0;border-radius:14px;overflow:hidden}.order-box h2{margin:0;padding:12px 16px;background:#fff6fa;color:#6c286d;font-size:13px;text-transform:uppercase}.row{border-top:1px solid #f3e5ec}.label,.value{padding:10px 15px;font-size:13px;line-height:1.35}.label{width:42%;color:#626b80;font-weight:700}.value{color:#263554}.paid{color:#129856;font-weight:700}.notice{margin:17px 0 19px;padding:13px 15px;border-radius:12px;background:#fff2d8;color:#714a81;font-size:13px;font-weight:700;line-height:1.45;text-align:center}.btn{display:inline-block;padding:12px 22px;border-radius:24px;background:#ec3678;color:#fff!important;font-size:14px;font-weight:700;text-decoration:none}.footer{padding:17px 24px;background:#fff2f5;color:#757082;font-size:10px;line-height:1.5;text-align:center}.footer p{margin:0}.footer strong{color:#df3474}@media only screen and (max-width:480px){.hero{padding:20px 16px 12px}.body{padding:16px 14px 22px}.hero h1{font-size:25px}.label,.value{padding:9px 10px;font-size:12px}.brand{width:145px}}
+    body{margin:0;padding:0;background:#fff5f8;color:#24345f;font-family:Arial,Helvetica,sans-serif}
+    table{border-spacing:0;border-collapse:collapse}.wrap{width:100%;max-width:600px;margin:0 auto;background:#fffdfd;border:1px solid #f3d9e4;border-radius:28px;overflow:hidden;box-shadow:0 8px 28px rgba(111,55,102,.09)}.hero{padding:17px 28px 18px;text-align:center;background:linear-gradient(135deg,#fff0f6 0%,#fffaf0 58%,#fff1f7 100%)}.brand{display:block;width:154px;height:auto;margin:0 auto 4px}.confetti{height:28px;font-size:18px;line-height:1}.cyan{color:#44cdeb}.yellow{color:#ffca16}.pink{color:#fa84b4}.check{display:inline-block;width:54px;height:54px;line-height:54px;border-radius:17px;background:#e1faec;color:#18ae64;font-size:34px;font-weight:bold;box-shadow:0 3px 0 #c7efd7}.badge{display:inline-block;margin:12px 0 0;padding:8px 17px;border-radius:18px;background:#d9f8e5;color:#149a55;font-size:13px;font-weight:700}.dot{color:#11b761;font-size:17px;vertical-align:-1px}.hero h1{margin:14px 0 7px;color:#1b316a;font-size:30px;letter-spacing:-.5px;line-height:1.12}.hero p{max-width:450px;margin:0 auto;color:#53617e;font-size:14px;line-height:1.48}.story-art{margin:14px 0 0;color:#f6bd16;font-size:20px;letter-spacing:5px}.book-art{display:block;margin:-5px auto 0;font-size:47px;letter-spacing:-9px;line-height:1}.body{padding:19px 28px 28px;background:#fffdfd}.order-box{border:1px solid #efcfe0;border-radius:16px;overflow:hidden}.order-box h2{margin:0;padding:12px 16px;background:#fff6fa;color:#65236d;font-size:13px;text-transform:uppercase;letter-spacing:.2px}.row{border-top:1px solid #f3e5ec}.label,.value{padding:10px 15px;font-size:13px;line-height:1.35}.label{width:40%;color:#626b80;font-weight:700}.value{color:#263554;word-break:break-word}.paid{color:#129856;font-weight:700}.notice{margin:17px 0 19px;padding:14px 15px;border-radius:13px;background:#fff2d8;color:#713f83;font-size:13px;font-weight:700;line-height:1.45;text-align:center}.notice-icon{font-size:23px;vertical-align:middle}.btn{display:inline-block;padding:13px 25px;border-radius:24px;background:#f22978;color:#fff!important;font-size:14px;font-weight:700;text-decoration:none;box-shadow:0 3px 0 #d31c62}.footer{padding:17px 24px;background:#fff1f6;color:#757082;font-size:10px;line-height:1.5;text-align:center}.footer p{margin:0}.footer strong{color:#df3474}@media only screen and (max-width:480px){.hero{padding:15px 16px 16px}.body{padding:16px 14px 22px}.hero h1{font-size:25px}.label,.value{padding:9px 10px;font-size:12px}.brand{width:140px}}
   </style>
 </head>
 <body>
@@ -274,11 +274,13 @@ export class EmailService implements OnModuleInit {
     <table role="presentation" class="wrap" width="600" cellpadding="0" cellspacing="0" border="0">
       <tr><td class="hero">
         <img class="brand" src="cid:bookerello-logo" alt="Boekerello" />
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="confetti"><tr><td align="left" class="cyan">▲</td><td align="center" class="yellow">✦ &nbsp;✦</td><td align="right" class="pink">▲</td></tr></table>
         <div class="check">✓</div><br/>
-        <span class="badge">${escapeHtml(options.badge)}</span>
+        <span class="badge"><span class="dot">●</span>&nbsp; ${escapeHtml(options.badge)}</span>
         <h1>${escapeHtml(options.heading)}</h1>
         <p>Hi ${firstName},<br/>${escapeHtml(options.description)}</p>
-        <div class="rocket">📚✨</div>
+        <div class="story-art">✦ &nbsp;✦ &nbsp;✦ &nbsp;✦</div>
+        <div class="book-art">📖🚀</div>
       </td></tr>
       <tr><td class="body">
         <div class="order-box">
@@ -291,7 +293,7 @@ export class EmailService implements OnModuleInit {
             <tr class="row"><td class="label">Total paid</td><td class="value">${total}</td></tr>
           </table>
         </div>
-        <p class="notice">🚚 &nbsp;${escapeHtml(options.notice)}</p>
+        <p class="notice"><span class="notice-icon">🚚</span>&nbsp;&nbsp;${escapeHtml(options.notice)}</p>
         <div style="text-align:center"><a href="${safeTrackingUrl}" class="btn">View order status</a></div>
       </td></tr>
       <tr><td class="footer"><p><strong>Boekerello</strong> — Personalised storybooks for every family</p><p>Need help? Reply to this email and we will be happy to assist.</p></td></tr>

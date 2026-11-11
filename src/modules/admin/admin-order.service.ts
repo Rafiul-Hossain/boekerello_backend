@@ -88,7 +88,10 @@ export class AdminOrderService {
     const order = await this.printOrderModel
       .findById(id)
       .populate('user', 'name email createdAt')
-      .populate('book', 'theme coverImageUrl pages');
+      .populate(
+        'book',
+        'title theme subject coverImageUrl pages creatorName foreword backCoverText font titlePosition language pdfUrl ageCategory status isShowcase',
+      );
     if (!order) throw new BadRequestException('Order not found');
     return order;
   }
