@@ -30,7 +30,7 @@ import { FILE_SIZE_LIMITS } from '../../common/utils/multer.util';
 import { PdfGenerationService } from './pdf-generation.service';
 import { EmailService } from '../../infrastructure/email/email.service';
 
-const PDF_LAYOUT_VERSION = 17;
+const PDF_LAYOUT_VERSION = 19;
 
 interface AiBookResult {
   title?: string;
@@ -747,11 +747,11 @@ export class BookService {
     this.logger.log(
       `[AI Generation] Received response from AI API. Status: ${response.status}`,
     );
-    return this.mapAiResponse(response.data?.data ?? response.data);
+    return this.mapAiResponse(response.data?.data ?? response.data, book);
   }
 
   /** Turns the AI team's response into what our Book schema stores. */
-  private mapAiResponse(raw: any): AiBookResult {
+  private mapAiResponse(raw: any, book?: BookDocument): AiBookResult {
     if (raw?.approved === false || raw?.moderation?.approved === false) {
       const reasons = raw?.moderation?.reasons?.join('; ') || 'no reason given';
       throw new Error(`AI moderation rejected the story: ${reasons}`);
@@ -770,14 +770,33 @@ export class BookService {
       raw.bookPages.length > 0
     ) {
       const pages = raw.bookPages
-        .map((p: any) => ({
-          pageNumber: p.pageNumber,
-          text: p.text || (p.kind === 'cover' ? p.title || '' : ''),
-          imageUrl: p.imageUrl || undefined,
-          kind: p.kind,
-          storyPageNumber: p.storyPageNumber ?? undefined,
-          title: p.title ?? undefined,
-        }))
+        .map((p: any) => {
+          let text = p.text || (p.kind === 'cover' ? p.title || '' : '');
+          if (p.kind === 'welcome') {
+            const isSample =
+              !text ||
+              text.includes('sample book') ||
+              text.includes('voorbeeldboek') ||
+              text.includes('livre témoin') ||
+              text.includes('glimpse of what is possible');
+            if (
+              isSample &&
+              book?.foreword &&
+              !book.foreword.includes('sample book') &&
+              !book.foreword.includes('voorbeeldboek')
+            ) {
+              text = book.foreword;
+            }
+          }
+          return {
+            pageNumber: p.pageNumber,
+            text,
+            imageUrl: p.imageUrl || undefined,
+            kind: p.kind,
+            storyPageNumber: p.storyPageNumber ?? undefined,
+            title: p.title ?? undefined,
+          };
+        })
         .sort((a: any, b: any) => a.pageNumber - b.pageNumber);
 
       // Verify that all story pages have completed illustrations
@@ -1062,6 +1081,9 @@ export class BookService {
 
         if (edit.title !== undefined) {
           page.title = edit.title;
+        }
+        if (edit.imageUrl !== undefined) {
+          page.imageUrl = edit.imageUrl;
         }
       }
       book.markModified('pages');
