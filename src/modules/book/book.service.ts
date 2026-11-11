@@ -869,12 +869,18 @@ export class BookService {
     };
   }
 
-  async findOne(id: string, ownerId: string) {
+  async findOne(id: string, ownerId: string, role?: RoleType) {
+    const filter =
+      role === RoleType.ADMIN
+        ? { _id: id }
+        : {
+            $or: [
+              { _id: id, owner: String(ownerId) },
+              { _id: id, isShowcase: true },
+            ],
+          };
     const book = await this.bookModel
-      .findOne({
-        _id: id,
-        owner: String(ownerId),
-      })
+      .findOne(filter)
       .select('-generationError');
     if (!book) throw new BadRequestException('Book not found');
     return book;
@@ -912,11 +918,17 @@ export class BookService {
     return { message: 'Book deleted successfully' };
   }
 
-  async getPdfDownload(bookId: string, ownerId: string) {
-    const book = await this.bookModel.findOne({
-      _id: bookId,
-      owner: String(ownerId),
-    });
+  async getPdfDownload(bookId: string, ownerId: string, role?: RoleType) {
+    const filter =
+      role === RoleType.ADMIN
+        ? { _id: bookId }
+        : {
+            $or: [
+              { _id: bookId, owner: String(ownerId) },
+              { _id: bookId, isShowcase: true },
+            ],
+          };
+    const book = await this.bookModel.findOne(filter);
     if (!book) throw new BadRequestException('Book not found');
     if (book.status !== BookStatus.COMPLETED) {
       throw new BadRequestException(
