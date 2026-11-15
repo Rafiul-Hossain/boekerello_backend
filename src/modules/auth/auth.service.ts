@@ -191,7 +191,7 @@ export class AuthService {
     user.resetExpires = null;
     await user.save({ validateBeforeSave: false });
 
-    await this.emailService.sendOtpEmail(dto.email, otp);
+    await this.emailService.sendOtpEmail(dto.email, otp, user.language);
 
     return { message: 'Verification code sent to your email', data: null };
   }

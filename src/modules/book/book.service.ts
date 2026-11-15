@@ -30,7 +30,7 @@ import { FILE_SIZE_LIMITS } from '../../common/utils/multer.util';
 import { PdfGenerationService } from './pdf-generation.service';
 import { EmailService } from '../../infrastructure/email/email.service';
 
-const PDF_LAYOUT_VERSION = 19;
+const PDF_LAYOUT_VERSION = 20;
 
 interface AiBookResult {
   title?: string;
@@ -221,7 +221,7 @@ export class BookService {
       try {
         const owner = await this.userModel
           .findById(book.owner)
-          .select('name email')
+          .select('name email language')
           .lean();
         if (owner?.email) {
           await this.emailService
@@ -230,6 +230,7 @@ export class BookService {
               owner.name || 'there',
               book.title || 'Your Storybook',
               (book._id as any).toString(),
+              book.language || (owner as any)?.language,
             )
             .catch((emailErr) =>
               this.logger.warn(

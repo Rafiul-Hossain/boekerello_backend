@@ -298,8 +298,8 @@ export class PaymentsService {
     if (result.modifiedCount > 0) {
       const paidOrders = await this.printOrderModel
         .find({ stripeSessionId: session.id, status: PrintOrderStatus.PRINTING })
-        .populate('user', 'name email')
-        .populate('book', 'title');
+        .populate('user', 'name email language')
+        .populate('book', 'title language');
 
       await Promise.all(
         paidOrders.map(async (order: any) => {
@@ -320,6 +320,7 @@ export class PaymentsService {
               bookTitle: order.book?.title || 'Your personalised storybook',
               quantity: order.quantity,
               totalAmount: order.totalAmount,
+              language: order.book?.language || customer?.language,
             })
             .catch((emailError) =>
               this.logger.error(
