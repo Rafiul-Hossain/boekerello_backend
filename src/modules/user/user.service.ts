@@ -259,7 +259,7 @@ export class UserService {
     return { message: 'Multiple avatars deleted successfully', data: updated };
   }
 
-  // ─── PDF ─────────────────────
+  // ─── PDFF ─────────────────────
 
   async createPDF(
     userId: string,
