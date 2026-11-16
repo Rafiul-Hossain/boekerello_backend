@@ -50,6 +50,13 @@ export class UpdateBookDto {
   title?: string;
 
   @ApiPropertyOptional({
+    description: 'Cover image URL generated with AI',
+  })
+  @IsOptional()
+  @IsString()
+  coverImageUrl?: string;
+
+  @ApiPropertyOptional({
     description: 'Position of title on cover',
     example: 'Middle',
     enum: ['Top', 'Middle', 'Bottom'],

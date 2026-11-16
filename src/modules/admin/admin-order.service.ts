@@ -99,8 +99,8 @@ export class AdminOrderService {
   async updateStatus(id: string, status: PrintOrderStatus) {
     const order = await this.printOrderModel
       .findById(id)
-      .populate('user', 'name email')
-      .populate('book', 'title');
+      .populate('user', 'name email language')
+      .populate('book', 'title language');
     if (!order) throw new BadRequestException('Order not found');
     if (!order.paidAt) {
       throw new BadRequestException('This order has not been paid yet');
@@ -134,6 +134,7 @@ export class AdminOrderService {
             quantity: order.quantity,
             totalAmount: order.totalAmount,
             status,
+            language: book?.language || customer?.language,
           })
           .catch((emailError) =>
             this.logger.error(

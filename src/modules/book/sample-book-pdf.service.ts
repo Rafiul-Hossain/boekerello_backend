@@ -36,7 +36,7 @@ const SAMPLE_BOOKS = {
 
 type SampleBookSlug = keyof typeof SAMPLE_BOOKS;
 type SampleBookLanguage = 'en' | 'nl' | 'fr';
-const SAMPLE_PDF_LAYOUT_VERSION = '3';
+const SAMPLE_PDF_LAYOUT_VERSION = '4';
 
 @Injectable()
 export class SampleBookPdfService {

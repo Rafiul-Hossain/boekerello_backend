@@ -1,5 +1,7 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import axios from 'axios';
+import * as fs from 'fs';
+import { join } from 'path';
 import {
   clip,
   endPath,
@@ -63,9 +65,7 @@ export class PdfGenerationService {
       pdf,
       book.font,
     );
-    const logoImage = book.logoImageUrl
-      ? await this.embedRemoteImage(pdf, book.logoImageUrl)
-      : null;
+    const logoImage = await this.resolveBrandLogo(pdf, book.logoImageUrl);
 
     // Page 1: full cover, title at the top and brand mark at the bottom.
     const cover = pdf.addPage([A4_WIDTH, A4_HEIGHT]);
@@ -876,6 +876,42 @@ export class PdfGenerationService {
       if (line) lines.push(line);
     }
     return lines;
+  }
+
+  private async resolveBrandLogo(
+    pdf: PDFDocument,
+    remoteUrl?: string,
+  ): Promise<PDFImage | null> {
+    const localCandidates = [
+      join(__dirname, '../../assets/brand/bookerello-logo.png'),
+      join(__dirname, '../../assets/email/bookerello-logo.png'),
+      join(process.cwd(), 'src/assets/brand/bookerello-logo.png'),
+      join(process.cwd(), 'src/assets/email/bookerello-logo.png'),
+      join(process.cwd(), 'dist/src/assets/brand/bookerello-logo.png'),
+      join(process.cwd(), 'dist/src/assets/email/bookerello-logo.png'),
+      join(process.cwd(), '../rikminoodt-website/public/images/logo.png'),
+    ];
+
+    for (const filePath of localCandidates) {
+      try {
+        if (fs.existsSync(filePath)) {
+          const bytes = fs.readFileSync(filePath);
+          return await pdf.embedPng(bytes);
+        }
+      } catch {
+        // try next candidate
+      }
+    }
+
+    if (remoteUrl) {
+      try {
+        return await this.embedRemoteImage(pdf, remoteUrl);
+      } catch (err) {
+        this.logger.warn(`Could not load remote logo from ${remoteUrl}: ${err}`);
+      }
+    }
+
+    return null;
   }
 
   private async embedRemoteImage(
