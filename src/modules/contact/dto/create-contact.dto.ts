@@ -37,4 +37,13 @@ export class CreateContactDto {
   @MinLength(3, { message: 'Message must be at least 3 characters long' })
   @MaxLength(3000, { message: 'Message cannot exceed 3000 characters' })
   message: string;
+
+  @ApiPropertyOptional({
+    description: 'UI language of the sender (en, nl, fr) used for the acknowledgement email',
+    example: 'nl',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  language?: string;
 }

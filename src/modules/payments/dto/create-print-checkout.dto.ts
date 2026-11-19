@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import {
+  IsIn,
   IsInt,
   IsMongoId,
   IsNotEmpty,
@@ -8,9 +9,15 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+import { SHIPPING_COUNTRIES } from '../../../common/constants/pricing.constant';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class ShippingAddressDto {
+  @ApiProperty({ example: 'Jane Doe' })
+  @IsString()
+  @IsNotEmpty()
+  name: string;
+
   @ApiProperty({ example: '123 Main Street' })
   @IsString()
   @IsNotEmpty()
@@ -36,9 +43,11 @@ export class ShippingAddressDto {
   @IsNotEmpty()
   zip: string;
 
-  @ApiProperty({ example: 'Netherlands' })
+  @ApiProperty({ example: 'Netherlands', enum: SHIPPING_COUNTRIES })
   @IsString()
-  @IsNotEmpty()
+  @IsIn(SHIPPING_COUNTRIES, {
+    message: `country must be one of: ${SHIPPING_COUNTRIES.join(', ')}`,
+  })
   country: string;
 }
 

@@ -13,7 +13,11 @@ import { BookService } from '../book/book.service';
 import { CartService } from '../cart/cart.service';
 import { BookStatus } from '../../common/enums/book.enum';
 import { PrintOrderStatus } from '../../common/enums/print-order.enum';
-import { PRICING } from '../../common/constants/pricing.constant';
+import {
+  HARDCOPY_SHIPPING_FEES,
+  PRICING,
+  ShippingCountry,
+} from '../../common/constants/pricing.constant';
 import { CreatePrintCheckoutDto } from './dto/create-print-checkout.dto';
 import { EmailService } from '../../infrastructure/email/email.service';
 
@@ -168,14 +172,25 @@ export class PaymentsService {
       status: PrintOrderStatus.PAYMENT_PENDING,
     });
 
+    // Shipping is decided server-side from the destination country and
+    // charged once per checkout (stored on the first order only).
+    const shippingFee =
+      HARDCOPY_SHIPPING_FEES[
+        dto.shippingAddress.country as ShippingCountry
+      ];
+    if (shippingFee === undefined) {
+      throw new BadRequestException('Shipping is not available for this country');
+    }
+
     const customerEmail = await this.getEmail(userId);
     const orders = await this.printOrderModel.insertMany(
-      checkoutItems.map((item) => ({
+      checkoutItems.map((item, index) => ({
         user: userId,
         book: item.bookId,
         quantity: item.quantity,
         pricePerCopy: item.pricePerCopy,
-        totalAmount: item.subtotal,
+        shippingFee: index === 0 ? shippingFee : 0,
+        totalAmount: index === 0 ? item.subtotal + shippingFee : item.subtotal,
         shippingAddress: dto.shippingAddress,
         status: PrintOrderStatus.PAYMENT_PENDING,
         customerEmail,
@@ -187,16 +202,28 @@ export class PaymentsService {
       const session = await this.stripe.checkout.sessions.create({
         mode: 'payment',
         customer_email: customerEmail,
-        line_items: checkoutItems.map((item) => ({
-          quantity: item.quantity,
-          price_data: {
-            currency: PRICING.CURRENCY,
-            unit_amount: this.toCents(item.pricePerCopy),
-            product_data: {
-              name: item.bookTitle || 'Personalized hardcopy storybook',
+        line_items: [
+          ...checkoutItems.map((item) => ({
+            quantity: item.quantity,
+            price_data: {
+              currency: PRICING.CURRENCY,
+              unit_amount: this.toCents(item.pricePerCopy),
+              product_data: {
+                name: item.bookTitle || 'Personalized hardcopy storybook',
+              },
+            },
+          })),
+          {
+            quantity: 1,
+            price_data: {
+              currency: PRICING.CURRENCY,
+              unit_amount: this.toCents(shippingFee),
+              product_data: {
+                name: `Shipping (${dto.shippingAddress.country})`,
+              },
             },
           },
-        })),
+        ],
         client_reference_id: userId,
         metadata: { type: PAYMENT_TYPE.PRINT, userId },
         success_url: `${this.frontendUrl}/payment/success?session_id={CHECKOUT_SESSION_ID}`,

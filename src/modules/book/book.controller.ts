@@ -5,6 +5,7 @@ import {
   Patch,
   Delete,
   Param,
+  Query,
   Body,
   UseInterceptors,
   UploadedFiles,
@@ -209,6 +210,27 @@ export class BookController {
   ) {
     const result = await this.bookService.deleteBook(id, user._id, user.role);
     return result;
+  }
+
+  @Public()
+  @Get(':id/download-link')
+  @SkipThrottle()
+  @ApiOperation({
+    summary: 'Download a completed book PDF using the signed link from the "book ready" email',
+  })
+  async downloadPdfByToken(
+    @Param('id') id: string,
+    @Query('token') token: string,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const { buffer, fileName } = await this.bookService.getPdfDownloadByToken(id, token);
+    response.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="${fileName}"`,
+      'Content-Length': String(buffer.length),
+      'Cache-Control': 'private, max-age=0, no-store',
+    });
+    return new StreamableFile(buffer);
   }
 
   @Get(':id/download')

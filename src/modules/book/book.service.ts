@@ -1,4 +1,8 @@
 import {
+  createBookDownloadToken,
+  verifyBookDownloadToken,
+} from '../../common/utils/download-token.util';
+import {
   Injectable,
   BadRequestException,
   UnprocessableEntityException,
@@ -231,6 +235,10 @@ export class BookService {
               book.title || 'Your Storybook',
               (book._id as any).toString(),
               book.language || (owner as any)?.language,
+              createBookDownloadToken(
+                (book._id as any).toString(),
+                this.configService.get<string>('auth.accessTokenSecret') || '',
+              ),
             )
             .catch((emailErr) =>
               this.logger.warn(
@@ -917,6 +925,17 @@ export class BookService {
     }
     await this.bookModel.deleteOne({ _id: bookId });
     return { message: 'Book deleted successfully' };
+  }
+
+  /** Public (token-protected) PDF download used by the link in the "book ready" email. */
+  async getPdfDownloadByToken(bookId: string, token?: string) {
+    const secret = this.configService.get<string>('auth.accessTokenSecret') || '';
+    if (!verifyBookDownloadToken(bookId, token, secret)) {
+      throw new ForbiddenException('This download link is invalid or has expired.');
+    }
+    const book = await this.bookModel.findById(bookId).select('owner').lean();
+    if (!book) throw new BadRequestException('Book not found');
+    return this.getPdfDownload(bookId, String(book.owner));
   }
 
   async getPdfDownload(bookId: string, ownerId: string, role?: RoleType) {
