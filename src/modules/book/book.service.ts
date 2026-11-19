@@ -1,4 +1,8 @@
 import {
+  createBookDownloadToken,
+  verifyBookDownloadToken,
+} from '../../common/utils/download-token.util';
+import {
   Injectable,
   BadRequestException,
   UnprocessableEntityException,
@@ -231,6 +235,10 @@ export class BookService {
               book.title || 'Your Storybook',
               (book._id as any).toString(),
               book.language || (owner as any)?.language,
+              createBookDownloadToken(
+                (book._id as any).toString(),
+                this.configService.get<string>('auth.accessTokenSecret') || '',
+              ),
             )
             .catch((emailErr) =>
               this.logger.warn(
@@ -919,6 +927,17 @@ export class BookService {
     return { message: 'Book deleted successfully' };
   }
 
+  /** Public (token-protected) PDF download used by the link in the "book ready" email. */
+  async getPdfDownloadByToken(bookId: string, token?: string) {
+    const secret = this.configService.get<string>('auth.accessTokenSecret') || '';
+    if (!verifyBookDownloadToken(bookId, token, secret)) {
+      throw new ForbiddenException('This download link is invalid or has expired.');
+    }
+    const book = await this.bookModel.findById(bookId).select('owner').lean();
+    if (!book) throw new BadRequestException('Book not found');
+    return this.getPdfDownload(bookId, String(book.owner));
+  }
+
   async getPdfDownload(bookId: string, ownerId: string, role?: RoleType) {
     const filter =
       role === RoleType.ADMIN
@@ -983,6 +1002,32 @@ export class BookService {
   }
 
   /**
+   * Copies an externally hosted image (e.g. AI-generated, may expire) to our
+   * Cloudinary. Already-hosted or unreachable images are returned unchanged.
+   */
+  private async rehostImage(url: string, userId: string): Promise<string> {
+    if (!url || !/^https?:\/\//i.test(url) || url.includes('res.cloudinary.com')) {
+      return url;
+    }
+    try {
+      const img = await axios.get<ArrayBuffer>(url, {
+        responseType: 'arraybuffer',
+        timeout: 60_000,
+      });
+      const uploaded = await this.cloudinaryService.uploadBuffer(
+        Buffer.from(img.data),
+        `page-${userId}-${Date.now()}`,
+        `storybook/pages/${userId}`,
+        'image',
+      );
+      return uploaded.url;
+    } catch (err: any) {
+      this.logger.warn(`[Update] Could not re-host image ${url}: ${err?.message}`);
+      return url;
+    }
+  }
+
+  /**
    * Customer: update/edit their completed book (author, title, position, preface, font, cover photo, pages)
    */
   async update(
@@ -1032,9 +1077,12 @@ export class BookService {
       );
       book.coverImageUrl = uploaded.url;
     } else if (dto.coverImageUrl) {
-      book.coverImageUrl = dto.coverImageUrl;
+      const hosted = await this.rehostImage(dto.coverImageUrl, userId);
+      book.coverImageUrl = hosted;
       const coverP = book.pages.find((p) => p.kind === 'cover' || p.pageNumber === 1);
-      if (coverP) coverP.imageUrl = dto.coverImageUrl;
+      if (coverP) {
+        coverP.imageUrl = hosted;
+      }
     }
 
     if (dto.title !== undefined) book.title = dto.title;
@@ -1088,10 +1136,11 @@ export class BookService {
         if (edit.title !== undefined) {
           page.title = edit.title;
         }
-        if (edit.imageUrl !== undefined) {
-          page.imageUrl = edit.imageUrl;
+        if (edit.imageUrl) {
+          const hosted = await this.rehostImage(edit.imageUrl, userId);
+          page.imageUrl = hosted;
           if (page.kind === 'cover' || page.pageNumber === 1) {
-            book.coverImageUrl = edit.imageUrl;
+            book.coverImageUrl = hosted;
           }
         }
       }

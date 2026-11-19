@@ -19,7 +19,12 @@ export class PrintOrder {
   pricePerCopy: number;
 
   @Prop({ required: true })
-  totalAmount: number; // quantity * pricePerCopy (+ shipping, if added later)
+  totalAmount: number; // quantity * pricePerCopy (+ shippingFee when present)
+
+  // Shipping charged on this order. For a multi-item checkout it is only set
+  // on the first order, so summing totalAmount never double-counts shipping.
+  @Prop({ default: 0 })
+  shippingFee?: number;
 
   @Prop({ index: true })
   stripeSessionId?: string;
@@ -34,6 +39,7 @@ export class PrintOrder {
 
   @Prop({
     type: {
+      name: String,
       line1: String,
       line2: String,
       city: String,
@@ -44,6 +50,7 @@ export class PrintOrder {
     required: true,
   })
   shippingAddress: {
+    name?: string;
     line1: string;
     line2?: string;
     city: string;

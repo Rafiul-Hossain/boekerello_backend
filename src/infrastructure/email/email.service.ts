@@ -287,6 +287,7 @@ export class EmailService implements OnModuleInit {
     bookTitle: string,
     bookId: string,
     language?: string,
+    downloadToken?: string,
   ): Promise<void> {
     const langKey = normalizeEmailLanguage(language);
     const copy = bookGeneratedCopies[langKey];
@@ -297,7 +298,9 @@ export class EmailService implements OnModuleInit {
       'https://boekerello.com';
     const baseUrl = frontendUrl.replace(/\/+$/, '');
     const bookUrl = `${baseUrl}/story-books/book-details/${bookId}`;
-    const downloadUrl = `${baseUrl}/story-books/book-details/${bookId}?download=true`;
+    const downloadUrl = `${baseUrl}/story-books/book-details/${bookId}?download=true${
+      downloadToken ? `&dt=${encodeURIComponent(downloadToken)}` : ''
+    }`;
     const reviewUrl = `${baseUrl}/reviews`;
 
     try {
@@ -440,6 +443,7 @@ export class EmailService implements OnModuleInit {
     to: string;
     subject: string;
     html: string;
+    attachments?: { filename: string; path: string; cid?: string }[];
   }): Promise<void> {
     try {
       await this.transporter.sendMail({

@@ -2,9 +2,10 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ConfigService } from '@nestjs/config';
 import { Model } from 'mongoose';
+import { join } from 'path';
 import { Contact, ContactDocument, ContactStatus } from './schemas/contact.schema';
 import { CreateContactDto } from './dto/create-contact.dto';
-import { EmailService } from '../../infrastructure/email/email.service';
+import { EmailService, normalizeEmailLanguage } from '../../infrastructure/email/email.service';
 
 @Injectable()
 export class ContactService {
@@ -36,14 +37,14 @@ export class ContactService {
     const adminEmail =
       this.configService.get<string>('ADMIN_EMAIL') ||
       process.env.ADMIN_EMAIL ||
-      'bdcallingjahidul@gmail.com';
+      'website@boekerello.com';
 
     this.sendAdminNotification(adminEmail, senderName, senderEmail, senderMessage).catch(
       (err) => this.logger.warn(`Failed to send contact notification to admin: ${err?.message}`),
     );
 
     // 3. Send automated acknowledgement to the sender (asynchronous, non-blocking)
-    this.sendUserAcknowledgement(senderName, senderEmail).catch((err) =>
+    this.sendUserAcknowledgement(senderName, senderEmail, dto.language).catch((err) =>
       this.logger.warn(`Failed to send contact acknowledgement to user: ${err?.message}`),
     );
 
@@ -120,40 +121,113 @@ export class ContactService {
     });
   }
 
-  private async sendUserAcknowledgement(senderName: string, senderEmail: string) {
+  private async sendUserAcknowledgement(
+    senderName: string,
+    senderEmail: string,
+    language?: string,
+  ) {
+    const copy = ackCopies[normalizeEmailLanguage(language)];
+    const firstName = escapeHtml(senderName.split(' ')[0] || senderName);
+
     const html = `
-      <div style="font-family: Arial, sans-serif; background-color: #f9f6f7; padding: 24px; color: #333;">
-        <div style="max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 16px; border: 1px solid #f3d4dc; overflow: hidden; box-shadow: 0 4px 16px rgba(0,0,0,0.04);">
-          <div style="background: linear-gradient(135deg, #fbe8ed, #fff6f8); padding: 24px; text-align: center; border-bottom: 1px solid #f3d4dc;">
-            <h2 style="color: #632742; margin: 0; font-size: 22px;">Thank You for Reaching Out!</h2>
-            <p style="color: #7b626e; margin: 6px 0 0; font-size: 14px;">Boekerello Support Team</p>
-          </div>
-          <div style="padding: 24px;">
-            <p style="font-size: 15px; line-height: 1.6; color: #444; margin-top: 0;">
-              Hi ${escapeHtml(senderName)},
-            </p>
-            <p style="font-size: 14px; line-height: 1.6; color: #555;">
-              We have received your message and our team will get back to you as soon as possible.
-            </p>
-            <p style="font-size: 14px; line-height: 1.6; color: #555;">
-              If you have any urgent inquiries regarding your personalized book orders, you can also reply directly to this email.
-            </p>
-            <div style="margin-top: 24px; padding-top: 16px; border-top: 1px solid #eee; text-align: center; color: #888; font-size: 12px;">
-              Warm regards,<br />
-              <strong style="color: #e88da0;">The Boekerello Team</strong>
-            </div>
-          </div>
-        </div>
-      </div>
-    `;
+<!DOCTYPE html>
+<html lang="${copy.lang}">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>${escapeHtml(copy.heading)}</title>
+</head>
+<body style="margin:0;padding:0;background:#f3e6fb;font-family:Arial,Helvetica,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f3e6fb" style="background:#f3e6fb;">
+    <tr><td align="center" style="padding:24px 10px;">
+      <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" align="center" bgcolor="#f1e3fb" background="cid:contact-thanks-bg" style="width:100%;max-width:600px;background:#f1e3fb url('cid:contact-thanks-bg') center/cover no-repeat;border-radius:4px;">
+        <tr><td align="center" style="padding:30px 20px 12px;">
+          <img src="cid:bookerello-logo" alt="Boekerello" width="150" style="display:block;margin:0 auto;width:150px;max-width:150px;height:auto;border:0;" />
+        </td></tr>
+        <tr><td align="center" style="padding:6px 36px 56px;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#fff8fc" style="width:100%;max-width:480px;background:#fff8fc;background-image:linear-gradient(180deg,#ffffff 0%,#fff3fa 100%);border:1px solid #fbdcec;border-radius:22px;box-shadow:0 10px 28px rgba(196,120,200,.22);">
+            <tr><td align="center" style="padding:18px 28px 0;">
+              <img src="cid:contact-thanks-illustration" alt="" width="230" style="display:block;margin:0 auto;width:230px;max-width:100%;height:auto;border:0;" />
+              <h1 style="margin:10px 0 6px;color:#14173f;font-size:28px;line-height:1.2;font-weight:800;letter-spacing:-.4px;">${escapeHtml(copy.heading)}</h1>
+              <p style="margin:0;color:#4a5170;font-size:17px;line-height:1.4;font-weight:600;">${escapeHtml(copy.subheading)}</p>
+            </td></tr>
+            <tr><td align="left" style="padding:22px 34px 30px;color:#2b2f4a;font-size:14px;line-height:1.55;">
+              <p style="margin:0 0 14px;">${copy.greeting} ${firstName},</p>
+              <p style="margin:0 0 14px;">${escapeHtml(copy.body)}</p>
+              <p style="margin:0 0 18px;">${escapeHtml(copy.urgent)} <a href="mailto:info@boekerello.com" style="color:#e0157a;font-weight:700;text-decoration:none;">info@boekerello.com</a>.</p>
+              <p style="margin:0;">${escapeHtml(copy.regards)}<br/><strong style="color:#e0157a;">${escapeHtml(copy.team)}</strong></p>
+            </td></tr>
+          </table>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>`;
 
     await this.emailService.sendEmail({
       to: senderEmail,
-      subject: 'We have received your message! — Boekerello',
+      subject: copy.subject,
       html,
+      attachments: [
+        {
+          filename: 'bookerello-logo.png',
+          path: join(__dirname, '../../assets/email/bookerello-logo.png'),
+          cid: 'bookerello-logo',
+        },
+        {
+          filename: 'contact-thanks-bg.jpg',
+          path: join(__dirname, '../../assets/email/contact-thanks-bg.jpg'),
+          cid: 'contact-thanks-bg',
+        },
+        {
+          filename: 'contact-thanks-illustration.png',
+          path: join(__dirname, '../../assets/email/contact-thanks-illustration.png'),
+          cid: 'contact-thanks-illustration',
+        },
+      ],
     });
   }
 }
+
+const ackCopies = {
+  en: {
+    lang: 'en',
+    subject: 'We have received your message! — Boekerello',
+    heading: 'Thank You for Reaching Out!',
+    subheading: "We’ve received your message.",
+    greeting: 'Hi',
+    body: 'We have received your message and our team will get back to you as soon as possible.',
+    urgent:
+      'If you have any urgent questions, you can also reply to this email or reach us directly at',
+    regards: 'Kind regards,',
+    team: 'The Boekerello Team',
+  },
+  nl: {
+    lang: 'nl',
+    subject: 'We hebben je bericht ontvangen! — Boekerello',
+    heading: 'Bedankt voor je bericht!',
+    subheading: 'We hebben je bericht ontvangen.',
+    greeting: 'Hoi',
+    body: 'We hebben je bericht ontvangen en ons team neemt zo snel mogelijk contact met je op.',
+    urgent:
+      'Heb je dringende vragen? Je kunt ook op deze e-mail reageren of rechtstreeks contact met ons opnemen via',
+    regards: 'Met vriendelijke groet,',
+    team: 'Het Boekerello Team',
+  },
+  fr: {
+    lang: 'fr',
+    subject: 'Nous avons bien reçu votre message ! — Boekerello',
+    heading: 'Merci de nous avoir contactés !',
+    subheading: 'Nous avons bien reçu votre message.',
+    greeting: 'Bonjour',
+    body: 'Nous avons bien reçu votre message et notre équipe vous répondra dès que possible.',
+    urgent:
+      'Si vous avez des questions urgentes, vous pouvez également répondre à cet e-mail ou nous contacter directement à l’adresse',
+    regards: 'Cordialement,',
+    team: 'L’équipe Boekerello',
+  },
+} as const;
 
 function escapeHtml(text: string): string {
   return text
