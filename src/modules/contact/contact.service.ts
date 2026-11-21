@@ -35,9 +35,9 @@ export class ContactService {
 
     // 2. Notify admin via email (asynchronous, non-blocking)
     const adminEmail =
-      this.configService.get<string>('ADMIN_EMAIL') ||
-      process.env.ADMIN_EMAIL ||
-      'website@boekerello.com';
+      this.configService.get<string>('CONTACT_EMAIL') ||
+      process.env.CONTACT_EMAIL ||
+      'info@boekerello.com';
 
     this.sendAdminNotification(adminEmail, senderName, senderEmail, senderMessage).catch(
       (err) => this.logger.warn(`Failed to send contact notification to admin: ${err?.message}`),

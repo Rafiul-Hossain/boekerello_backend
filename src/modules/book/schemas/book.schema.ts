@@ -116,6 +116,9 @@ export class Book {
   @Prop({ default: 0 })
   retryCount: number;
 
+  @Prop({ default: 0 })
+  imageEditCount: number; // AI image regenerations used on this book
+
   @Prop()
   failureType?: string; // 'IMAGE_QUALITY' | 'CONTENT_MODERATION' | 'TIMEOUT' | 'SERVER_ERROR'
 

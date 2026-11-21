@@ -456,6 +456,33 @@ export class EmailService implements OnModuleInit {
     }
   }
 
+  /** Internal notification to the shop owner when a new order is paid. */
+  async sendOrderNotificationToShop(options: {
+    kind: 'PDF' | 'HARDCOVER';
+    rows: [string, string | number | undefined | null][];
+  }): Promise<void> {
+    const to =
+      this.configService.get<string>('CONTACT_EMAIL') ||
+      process.env.CONTACT_EMAIL ||
+      'info@boekerello.com';
+    const esc = (v: unknown) =>
+      String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    const subject = options.kind === 'PDF' ? 'PDF order' : 'Hardcover order';
+    const rows = options.rows
+      .filter(([, v]) => v !== undefined && v !== null && String(v).trim() !== '')
+      .map(
+        ([k, v]) =>
+          `<tr><td style="padding:8px 12px;border-bottom:1px solid #f0e4e8;color:#7b626e;white-space:nowrap;vertical-align:top;">${esc(k)}</td><td style="padding:8px 12px;border-bottom:1px solid #f0e4e8;color:#222;white-space:pre-line;">${esc(v)}</td></tr>`,
+      )
+      .join('');
+    const html = `<div style="font-family:Arial,sans-serif;background:#f9f6f7;padding:24px;"><div style="max-width:600px;margin:0 auto;background:#fff;border-radius:12px;border:1px solid #f3d4dc;overflow:hidden;"><div style="background:#fbe8ed;padding:18px 24px;"><h2 style="margin:0;color:#632742;font-size:20px;">${esc(subject)}</h2></div><table style="width:100%;border-collapse:collapse;font-size:14px;">${rows}</table></div></div>`;
+    await this.sendEmail({ to, subject, html });
+  }
+
   private getHardcopyOrderTrackingUrl(orderReference?: string): string {
     const frontendUrl =
       this.configService.get<string>('app.frontendUrl') ||
