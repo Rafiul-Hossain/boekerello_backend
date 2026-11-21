@@ -23,7 +23,7 @@ import { CharacterType, BookStatus } from '../../common/enums/book.enum';
 import { CloudinaryService } from '../../infrastructure/cloudinary/cloudinary.service';
 import { RoleType } from '../../common/enums/role.enum';
 import { THEME_SUBJECT_MAP } from '../../common/enums/theme-subject.map';
-import { PRICING } from '../../common/constants/pricing.constant';
+import { PRICING, MAX_IMAGE_EDITS_PER_BOOK } from '../../common/constants/pricing.constant';
 import { User, UserDocument } from '../auth/schemas/user.schema';
 import {
   PrintOrder,
@@ -876,6 +876,56 @@ export class BookService {
       coverImageUrl,
       backCoverText,
     };
+  }
+
+  private imageEditStatus(used: number) {
+    const limit = MAX_IMAGE_EDITS_PER_BOOK;
+    const safeUsed = Math.max(0, used || 0);
+    return { used: safeUsed, limit, remaining: Math.max(0, limit - safeUsed) };
+  }
+
+  async getImageEditStatus(bookId: string, userId: string) {
+    const book = await this.bookModel
+      .findOne({ _id: bookId, owner: String(userId) })
+      .select('imageEditCount');
+    if (!book) throw new BadRequestException('Book not found');
+    return this.imageEditStatus(book.imageEditCount);
+  }
+
+  /** Atomically uses one image edit. Rejects once the per-book limit is reached. */
+  async reserveImageEdit(bookId: string, userId: string) {
+    const updated = await this.bookModel.findOneAndUpdate(
+      {
+        _id: bookId,
+        owner: String(userId),
+        imageEditCount: { $lt: MAX_IMAGE_EDITS_PER_BOOK },
+      },
+      { $inc: { imageEditCount: 1 } },
+      { new: true },
+    );
+    if (updated) return this.imageEditStatus(updated.imageEditCount);
+
+    const exists = await this.bookModel.exists({
+      _id: bookId,
+      owner: String(userId),
+    });
+    if (!exists) throw new BadRequestException('Book not found');
+    throw new ForbiddenException({
+      message: `You have used all ${MAX_IMAGE_EDITS_PER_BOOK} image edits for this book.`,
+      code: 'IMAGE_EDIT_LIMIT_REACHED',
+      ...this.imageEditStatus(MAX_IMAGE_EDITS_PER_BOOK),
+    });
+  }
+
+  /** Gives back an edit when the AI generation failed, so failures never cost the user. */
+  async releaseImageEdit(bookId: string, userId: string) {
+    const updated = await this.bookModel.findOneAndUpdate(
+      { _id: bookId, owner: String(userId), imageEditCount: { $gt: 0 } },
+      { $inc: { imageEditCount: -1 } },
+      { new: true },
+    );
+    if (updated) return this.imageEditStatus(updated.imageEditCount);
+    return this.getImageEditStatus(bookId, userId);
   }
 
   async findOne(id: string, ownerId: string, role?: RoleType) {

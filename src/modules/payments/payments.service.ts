@@ -279,6 +279,13 @@ export class PaymentsService {
     const book = await this.bookService.confirmPayment(bookId, session.id);
     if (!book) return;
 
+    // Tell the shop a PDF book was ordered. Never let this block fulfilment.
+    this.notifyShopPdfOrder(book, session).catch((err) =>
+      this.logger.error(
+        `Failed to send PDF order notification for book ${bookId}: ${err?.message}`,
+      ),
+    );
+
     // Not awaited on purpose: Stripe gets its 200 now, the AI call runs in the background
     this.bookService
       .generate(book)
@@ -287,6 +294,39 @@ export class PaymentsService {
           `Generation crashed for book ${bookId}: ${err.message}`,
         ),
       );
+  }
+
+  private async notifyShopPdfOrder(
+    book: BookDocument,
+    session: Stripe.Checkout.Session,
+  ) {
+    const owner = await this.userModel
+      .findById(book.owner)
+      .select('name email')
+      .lean();
+    const amount =
+      typeof session.amount_total === 'number'
+        ? session.amount_total / 100
+        : PRICING.BOOK_GENERATION_AMOUNT;
+    await this.emailService.sendOrderNotificationToShop({
+      kind: 'PDF',
+      rows: [
+        ['Order type', 'PDF (digital storybook)'],
+        ['Book title', book.title || '(title is generated after payment)'],
+        ['Book ID', String(book._id)],
+        ['Language', book.language],
+        ['Customer name', owner?.name],
+        [
+          'Customer email',
+          owner?.email ||
+            session.customer_details?.email ||
+            session.customer_email,
+        ],
+        ['Amount paid', `€${amount.toFixed(2)}`],
+        ['Stripe session', session.id],
+        ['Date', new Date().toISOString()],
+      ],
+    });
   }
 
   private async fulfilPrint(session: Stripe.Checkout.Session) {
@@ -327,6 +367,58 @@ export class PaymentsService {
         .find({ stripeSessionId: session.id, status: PrintOrderStatus.PRINTING })
         .populate('user', 'name email language')
         .populate('book', 'title language');
+
+      await this.emailService
+        .sendOrderNotificationToShop({
+          kind: 'HARDCOVER',
+          rows: [
+            ['Order type', 'Hardcover (printed storybook)'],
+            [
+              'Books',
+              paidOrders
+                .map(
+                  (o: any) =>
+                    `${o.book?.title || 'Storybook'} × ${o.quantity} (order ${o._id})`,
+                )
+                .join('\n'),
+            ],
+            ['Customer name', (paidOrders[0] as any)?.user?.name],
+            [
+              'Customer email',
+              (paidOrders[0] as any)?.user?.email || checkoutEmail,
+            ],
+            [
+              'Shipping address',
+              (() => {
+                const a: any = (paidOrders[0] as any)?.shippingAddress;
+                if (!a) return undefined;
+                return [
+                  a.name,
+                  a.line1,
+                  a.line2,
+                  [a.zip, a.city].filter(Boolean).join(' '),
+                  a.state,
+                  a.country,
+                ]
+                  .filter(Boolean)
+                  .join('\n');
+              })(),
+            ],
+            [
+              'Total paid',
+              `€${paidOrders
+                .reduce((sum: number, o: any) => sum + (o.totalAmount || 0), 0)
+                .toFixed(2)}`,
+            ],
+            ['Stripe session', session.id],
+            ['Date', new Date().toISOString()],
+          ],
+        })
+        .catch((err) =>
+          this.logger.error(
+            `Failed to send hardcover order notification for session ${session.id}: ${err?.message}`,
+          ),
+        );
 
       await Promise.all(
         paidOrders.map(async (order: any) => {
