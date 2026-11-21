@@ -259,6 +259,42 @@ export class BookController {
     return new StreamableFile(buffer);
   }
 
+  @Get(':id/image-edits')
+  @SkipThrottle()
+  @ApiBearerAuth('access-token')
+  @ApiOperation({ summary: 'How many AI image edits are left for this book' })
+  async imageEditStatus(
+    @CurrentUser() user: { _id: string },
+    @Param('id') id: string,
+  ) {
+    const data = await this.bookService.getImageEditStatus(id, user._id);
+    return { message: 'Image edit status fetched', data };
+  }
+
+  @Post(':id/image-edits/reserve')
+  @SkipThrottle()
+  @ApiBearerAuth('access-token')
+  @ApiOperation({ summary: 'Use one AI image edit (403 when the book limit is reached)' })
+  async reserveImageEdit(
+    @CurrentUser() user: { _id: string },
+    @Param('id') id: string,
+  ) {
+    const data = await this.bookService.reserveImageEdit(id, user._id);
+    return { message: 'Image edit reserved', data };
+  }
+
+  @Post(':id/image-edits/release')
+  @SkipThrottle()
+  @ApiBearerAuth('access-token')
+  @ApiOperation({ summary: 'Give back an image edit after a failed generation' })
+  async releaseImageEdit(
+    @CurrentUser() user: { _id: string },
+    @Param('id') id: string,
+  ) {
+    const data = await this.bookService.releaseImageEdit(id, user._id);
+    return { message: 'Image edit released', data };
+  }
+
   @Get(':id')
   @SkipThrottle()
   @ApiBearerAuth('access-token')

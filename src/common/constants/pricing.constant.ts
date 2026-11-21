@@ -9,6 +9,9 @@ export const PRICING = {
   HARDCOPY_PRICE_PER_COPY: 34.6, // multiplied by quantity in Cart/PrintOrder
 } as const;
 
+/** Max AI image regenerations (cover + pages) allowed per book. */
+export const MAX_IMAGE_EDITS_PER_BOOK = Number(process.env.IMAGE_EDIT_LIMIT) > 0 ? Number(process.env.IMAGE_EDIT_LIMIT) : 4;
+
 /**
  * Hardcopy shipping fee (EUR), charged once per print checkout.
  * Only these countries can be shipped to; the server decides the fee,

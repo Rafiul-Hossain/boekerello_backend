@@ -34,9 +34,9 @@ export class ShippingAddressDto {
   city: string;
 
   @ApiProperty({ example: 'North Holland' })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  state: string;
+  state?: string;
 
   @ApiProperty({ example: '1012AB' })
   @IsString()
