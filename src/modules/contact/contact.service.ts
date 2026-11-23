@@ -90,34 +90,67 @@ export class ContactService {
     senderEmail: string,
     message: string,
   ) {
+    const safeName = escapeHtml(senderName);
+    const safeEmail = escapeHtml(senderEmail);
+    const receivedAt = new Date().toLocaleString('en-GB', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    });
+
     const html = `
-      <div style="font-family: Arial, sans-serif; background-color: #f9f6f7; padding: 24px; color: #333;">
-        <div style="max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 16px; border: 1px solid #f3d4dc; overflow: hidden; box-shadow: 0 4px 16px rgba(0,0,0,0.04);">
-          <div style="background: linear-gradient(135deg, #fbe8ed, #fff6f8); padding: 24px; text-align: center; border-bottom: 1px solid #f3d4dc;">
-            <h2 style="color: #632742; margin: 0; font-size: 22px;">📩 New Contact Form Message</h2>
-            <p style="color: #7b626e; margin: 6px 0 0; font-size: 14px;">Boekerello Website Contact Request</p>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>New contact message</title>
+</head>
+<body style="margin:0;padding:0;background:#fff5f8;color:#24345f;font-family:Arial,Helvetica,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:0 auto;width:100%;">
+    <tr><td align="center" style="padding:24px 10px;text-align:center;">
+      <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:0 auto;width:100%;max-width:600px;background:#fffdfd;border:1px solid #f3d9e4;border-radius:28px;overflow:hidden;">
+        <tr><td align="center" style="padding:22px 28px 20px;text-align:center;background:#fff0f6;background-image:linear-gradient(135deg,#fff0f6 0%,#fffaf0 58%,#fff1f7 100%);">
+          <img src="cid:bookerello-logo" alt="Boekerello" width="154" style="display:block;margin:0 auto 10px;width:154px;max-width:154px;height:auto;border:0;" />
+          <span style="display:inline-block;margin:6px 0 0;padding:8px 17px;border-radius:18px;background:#ffe3ee;color:#df3474;font-size:13px;font-weight:700;">&#9679;&nbsp; New contact message</span>
+          <h1 style="margin:14px 0 7px;color:#1b316a;font-size:26px;letter-spacing:-.5px;line-height:1.15;">Someone sent you a message</h1>
+          <p style="max-width:450px;margin:0 auto;color:#53617e;font-size:14px;line-height:1.48;">A visitor filled in the contact form on the Boekerello website.</p>
+        </td></tr>
+        <tr><td style="padding:20px 28px 28px;background:#fffdfd;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #efcfe0;border-radius:16px;overflow:hidden;border-collapse:separate;">
+            <tr><td colspan="2" style="padding:12px 16px;background:#fff6fa;color:#65236d;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.2px;">Sender details</td></tr>
+            <tr><td style="width:32%;padding:10px 15px;border-top:1px solid #f3e5ec;color:#626b80;font-size:13px;font-weight:700;">Name</td><td style="padding:10px 15px;border-top:1px solid #f3e5ec;color:#263554;font-size:13px;word-break:break-word;">${safeName}</td></tr>
+            <tr><td style="width:32%;padding:10px 15px;border-top:1px solid #f3e5ec;color:#626b80;font-size:13px;font-weight:700;">Email</td><td style="padding:10px 15px;border-top:1px solid #f3e5ec;font-size:13px;word-break:break-word;"><a href="mailto:${safeEmail}" style="color:#df3474;text-decoration:none;font-weight:700;">${safeEmail}</a></td></tr>
+            <tr><td style="width:32%;padding:10px 15px;border-top:1px solid #f3e5ec;color:#626b80;font-size:13px;font-weight:700;">Received</td><td style="padding:10px 15px;border-top:1px solid #f3e5ec;color:#263554;font-size:13px;">${escapeHtml(receivedAt)}</td></tr>
+          </table>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:16px;border:1px solid #efcfe0;border-radius:16px;overflow:hidden;border-collapse:separate;">
+            <tr><td style="padding:12px 16px;background:#fff6fa;color:#65236d;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.2px;">Message</td></tr>
+            <tr><td style="padding:16px;border-top:1px solid #f3e5ec;color:#263554;font-size:14px;line-height:1.6;white-space:pre-wrap;word-break:break-word;">${escapeHtml(message)}</td></tr>
+          </table>
+          <div style="text-align:center;padding-top:22px;">
+            <a href="mailto:${safeEmail}?subject=Re: Your message to Boekerello" style="display:inline-block;padding:13px 25px;border-radius:24px;background:#f22978;color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;box-shadow:0 3px 0 #d31c62;">Reply to ${safeName}</a>
           </div>
-          <div style="padding: 24px;">
-            <div style="margin-bottom: 16px; padding: 12px; background: #fff5f7; border-left: 4px solid #e88da0; border-radius: 6px;">
-              <p style="margin: 0 0 6px;"><strong>From:</strong> ${escapeHtml(senderName)}</p>
-              <p style="margin: 0;"><strong>Email:</strong> <a href="mailto:${escapeHtml(senderEmail)}" style="color: #e88da0; text-decoration: none;">${escapeHtml(senderEmail)}</a></p>
-            </div>
-            <div style="margin-top: 16px;">
-              <h4 style="color: #4a3e45; margin: 0 0 8px;">Message:</h4>
-              <div style="background: #fafafa; border: 1px solid #eee; border-radius: 8px; padding: 16px; font-size: 14px; line-height: 1.6; white-space: pre-wrap; color: #222;">${escapeHtml(message)}</div>
-            </div>
-            <div style="margin-top: 24px; text-align: center;">
-              <a href="mailto:${escapeHtml(senderEmail)}?subject=Re: Your inquiry to Boekerello" style="display: inline-block; background: #e88da0; color: #ffffff; text-decoration: none; padding: 11px 24px; border-radius: 8px; font-weight: bold; font-size: 14px;">Reply to ${escapeHtml(senderName)}</a>
-            </div>
-          </div>
-        </div>
-      </div>
-    `;
+        </td></tr>
+        <tr><td align="center" style="padding:17px 24px;background:#fff1f6;color:#757082;font-size:11px;line-height:1.5;text-align:center;">
+          <p style="margin:0 0 4px;"><strong style="color:#df3474;">Boekerello</strong> &mdash; Website contact form</p>
+          <p style="margin:0;">This message was also saved in the admin dashboard.</p>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>`;
 
     await this.emailService.sendEmail({
       to,
       subject: `📩 New Message from ${senderName} (Boekerello Contact Form)`,
       html,
+      attachments: [
+        {
+          filename: 'bookerello-logo.png',
+          path: join(__dirname, '../../assets/email/bookerello-logo.png'),
+          cid: 'bookerello-logo',
+        },
+      ],
     });
   }
 

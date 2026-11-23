@@ -31,6 +31,7 @@ import { SkipThrottle } from '@nestjs/throttler';
 import { BookService } from './book.service';
 import { PaymentsService } from '../payments/payments.service';
 import { UpdateBookDto } from './dto/update-book.dto';
+import { RegenerateImageDto } from './dto/regenerate-image.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import {
@@ -281,6 +282,22 @@ export class BookController {
   ) {
     const data = await this.bookService.reserveImageEdit(id, user._id);
     return { message: 'Image edit reserved', data };
+  }
+
+  @Post(':id/image-edits/regenerate')
+  @SkipThrottle()
+  @ApiBearerAuth('access-token')
+  @ApiOperation({
+    summary:
+      'Regenerate one illustration with AI. Enforces the per-book edit limit (403 when reached)',
+  })
+  async regenerateImage(
+    @CurrentUser() user: { _id: string },
+    @Param('id') id: string,
+    @Body() dto: RegenerateImageDto,
+  ) {
+    const data = await this.bookService.regenerateImage(id, user._id, dto);
+    return { message: 'Image regenerated', data };
   }
 
   @Post(':id/image-edits/release')
