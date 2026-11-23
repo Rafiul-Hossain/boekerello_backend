@@ -19,6 +19,7 @@ import { ConfigService } from '@nestjs/config';
 import { Book, BookDocument } from './schemas/book.schema';
 import { CreateBookDto, BookUserDetailsDto } from './dto/create-book.dto';
 import { UpdateBookDto } from './dto/update-book.dto';
+import { RegenerateImageDto } from './dto/regenerate-image.dto';
 import { CharacterType, BookStatus } from '../../common/enums/book.enum';
 import { CloudinaryService } from '../../infrastructure/cloudinary/cloudinary.service';
 import { RoleType } from '../../common/enums/role.enum';
@@ -915,6 +916,82 @@ export class BookService {
       code: 'IMAGE_EDIT_LIMIT_REACHED',
       ...this.imageEditStatus(MAX_IMAGE_EDITS_PER_BOOK),
     });
+  }
+
+  /**
+   * Regenerates one illustration. The per-book edit limit is enforced here,
+   * in the same call that talks to the AI service, so it cannot be skipped
+   * by calling the AI endpoint separately. A failed generation gives the edit back.
+   */
+  async regenerateImage(bookId: string, userId: string, dto: RegenerateImageDto) {
+    await this.reserveImageEdit(bookId, userId);
+
+    try {
+      const url = this.configService.get<string>('ai.imageRegenerateUrl');
+      if (!url) throw new Error('AI image regenerate URL not configured');
+
+      const characters =
+        Array.isArray(dto.characters) && dto.characters.length > 0
+          ? dto.characters.slice(0, 20).map((c, i) => ({
+              id: String(c.id || c._id || `char-${i + 1}`),
+              name: String(c.name || `Character ${i + 1}`),
+              visualDescription: String(
+                c.visualDescription || `${c.name || 'A character'} in the story`,
+              ),
+            }))
+          : [
+              {
+                id: 'char-1',
+                name: 'Main Character',
+                visualDescription: 'The hero of the story',
+              },
+            ];
+
+      const instruction = dto.instruction.trim();
+      const style = (dto.illustrationStyle || 'Watercolor').trim();
+
+      const payload = {
+        bookId: String(bookId),
+        page: {
+          pageNumber: dto.pageNumber,
+          text: (dto.text || 'A magical story moment.').trim(),
+          sceneDescription: instruction,
+          characterIds: [characters[0].id],
+          illustrationPrompt: `${instruction}. Illustration in ${style} style.`,
+        },
+        characters,
+        illustrationStyle: style,
+        instruction,
+        ...(typeof dto.currentImageUrl === 'string' &&
+        dto.currentImageUrl.startsWith('http')
+          ? { currentImageUrl: dto.currentImageUrl }
+          : {}),
+      };
+
+      const apiKey = this.configService.get<string>('ai.apiKey');
+      const response = await axios.post(url, payload, {
+        headers: {
+          'Content-Type': 'application/json',
+          ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+        },
+        timeout: 90_000,
+      });
+
+      const imageUrl = response.data?.imageUrl;
+      if (!imageUrl) throw new Error('AI service returned no image');
+
+      return {
+        imageUrl,
+        promptUsed: response.data?.promptUsed,
+        ...(await this.getImageEditStatus(bookId, userId)),
+      };
+    } catch (err: any) {
+      await this.releaseImageEdit(bookId, userId).catch(() => undefined);
+      this.logger.warn(`Image regeneration failed for book ${bookId}: ${err?.message}`);
+      throw new UnprocessableEntityException(
+        'AI image service is currently busy generating other illustrations. Please try again or upload a custom image.',
+      );
+    }
   }
 
   /** Gives back an edit when the AI generation failed, so failures never cost the user. */
