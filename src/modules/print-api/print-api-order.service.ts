@@ -23,7 +23,7 @@ import {
 } from './print-api-client.service';
 import { PrintPdfService } from './print-pdf.service';
 
-const PRODUCT_ID = 'book_hc_a4_lig';
+const PRODUCT_ID = 'boek_hc_a4_lig';
 
 // Fixed choices from the client; storage_box (gift box) depends on the order.
 const FIXED_OPTIONS = [
