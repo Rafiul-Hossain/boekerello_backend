@@ -46,10 +46,7 @@ export class PrintOrder {
   printApiError?: string;
 
   @Prop()
-  printCoverUrl?: string;
-
-  @Prop()
-  printContentUrl?: string;
+  printFilesUploadedAt?: Date;
 
   @Prop()
   printPageCount?: number;

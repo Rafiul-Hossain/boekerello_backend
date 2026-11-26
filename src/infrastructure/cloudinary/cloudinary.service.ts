@@ -64,8 +64,8 @@ export class CloudinaryService implements OnModuleInit {
                 : typeof error === 'object' && error !== null
                   ? (error as { message?: string }).message ||
                     JSON.stringify(error)
-                  : error
-                    ? String(error)
+                  : typeof error === 'string' && error
+                    ? error
                     : 'Cloudinary upload did not return a result';
             const sizeMb = (buffer.length / (1024 * 1024)).toFixed(2);
             this.logger.error(
@@ -83,9 +83,9 @@ export class CloudinaryService implements OnModuleInit {
 
   async getRawResourceUrl(publicId: string): Promise<string | undefined> {
     try {
-      const result = await cloudinary.api.resource(publicId, {
+      const result = (await cloudinary.api.resource(publicId, {
         resource_type: 'raw',
-      });
+      })) as { secure_url?: string };
       return result.secure_url;
     } catch (error) {
       const statusCode = (error as { http_code?: number }).http_code;

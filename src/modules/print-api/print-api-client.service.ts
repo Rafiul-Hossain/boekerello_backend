@@ -10,7 +10,7 @@ export interface PrintApiCreateOrder {
     pageCount: number;
     quantity: number;
     options: Array<{ id: string; value: string }>;
-    files: { content: string; cover: string };
+    files?: { content: string; cover: string }; // omit to upload directly
   }>;
   shipping: {
     address: {
@@ -28,6 +28,13 @@ export interface PrintApiOrder {
   id: string;
   status: string; // Created | Processing | Shipped | Cancelled
   trackingUrl?: string;
+  items?: Array<{
+    id: string;
+    files?: {
+      content?: { status?: string; uploadUrl?: string };
+      cover?: { status?: string; uploadUrl?: string };
+    };
+  }>;
   [key: string]: any;
 }
 
@@ -52,7 +59,9 @@ export class PrintApiClientService {
     }
 
     const clientId = this.configService.get<string>('printApi.clientId');
-    const clientSecret = this.configService.get<string>('printApi.clientSecret');
+    const clientSecret = this.configService.get<string>(
+      'printApi.clientSecret',
+    );
     if (!clientId || !clientSecret) {
       throw new BadGatewayException('Print API credentials are not configured');
     }
@@ -63,7 +72,10 @@ export class PrintApiClientService {
         client_id: clientId,
         client_secret: clientSecret,
       });
-      const res = await axios.post(`${this.baseUrl}/v2/oauth`, body.toString(), {
+      const res = await axios.post<{
+        access_token: string;
+        expires_in: number;
+      }>(`${this.baseUrl}/v2/oauth`, body.toString(), {
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         timeout: 30_000,
       });
@@ -107,8 +119,34 @@ export class PrintApiClientService {
       const detail = err.response?.data
         ? JSON.stringify(err.response.data)
         : err.message;
-      this.logger.error(`Print API ${method.toUpperCase()} ${path} failed: ${detail}`);
+      this.logger.error(
+        `Print API ${method.toUpperCase()} ${path} failed: ${detail}`,
+      );
       throw new BadGatewayException(`Print API request failed: ${detail}`);
+    }
+  }
+
+  /** Uploads one PDF straight to Print API (the file is the raw request body). */
+  async uploadFile(uploadUrl: string, file: Buffer) {
+    const token = await this.getToken();
+    try {
+      await axios.post(uploadUrl, file, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/pdf',
+        },
+        maxBodyLength: Infinity, // axios blocks bodies over 10 MB by default
+        maxContentLength: Infinity,
+        timeout: 10 * 60_000,
+      });
+    } catch (error) {
+      const err = error as AxiosError<any>;
+      if (err.response?.status === 401) this.token = undefined;
+      const detail = err.response?.data
+        ? JSON.stringify(err.response.data)
+        : err.message;
+      this.logger.error(`Print API file upload failed: ${detail}`);
+      throw new BadGatewayException(`Print API file upload failed: ${detail}`);
     }
   }
 

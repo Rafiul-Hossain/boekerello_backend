@@ -1,4 +1,5 @@
 import {
+  BadGatewayException,
   BadRequestException,
   Injectable,
   Logger,
@@ -12,12 +13,14 @@ import {
 } from '../print-order/schemas/print-order.schema';
 import { Book, BookDocument } from '../book/schemas/book.schema';
 import { BookService } from '../book/book.service';
-import { CloudinaryService } from '../../infrastructure/cloudinary/cloudinary.service';
 import { EmailService } from '../../infrastructure/email/email.service';
 import { BookStatus } from '../../common/enums/book.enum';
 import { PrintOrderStatus } from '../../common/enums/print-order.enum';
 import { RoleType } from '../../common/enums/role.enum';
-import { PrintApiClientService } from './print-api-client.service';
+import {
+  PrintApiClientService,
+  PrintApiOrder,
+} from './print-api-client.service';
 import { PrintPdfService } from './print-pdf.service';
 
 const PRODUCT_ID = 'book_hc_a4_lig';
@@ -46,7 +49,6 @@ export class PrintApiOrderService {
     private readonly printOrderModel: Model<PrintOrderDocument>,
     @InjectModel(Book.name) private readonly bookModel: Model<BookDocument>,
     private readonly bookService: BookService,
-    private readonly cloudinaryService: CloudinaryService,
     private readonly emailService: EmailService,
     private readonly client: PrintApiClientService,
     private readonly printPdfService: PrintPdfService,
@@ -84,7 +86,7 @@ export class PrintApiOrderService {
     const files = await this.buildFiles(order);
     return {
       buffer: file === 'cover' ? files.cover : files.content.buffer,
-      fileName: `${file}-${order._id}.pdf`,
+      fileName: `${file}-${String(order._id)}.pdf`,
     };
   }
 
@@ -95,8 +97,10 @@ export class PrintApiOrderService {
     if (!order.paidAt || order.status === PrintOrderStatus.PAYMENT_PENDING) {
       throw new BadRequestException('This order has not been paid yet');
     }
-    if (order.printApiOrderId) {
-      throw new BadRequestException('This order was already sent to the printer');
+    if (order.printFilesUploadedAt) {
+      throw new BadRequestException(
+        'This order was already sent to the printer',
+      );
     }
     const countryCode = COUNTRY_CODES[order.shippingAddress.country];
     if (!countryCode) {
@@ -107,57 +111,63 @@ export class PrintApiOrderService {
 
     const { content, cover } = await this.buildFiles(order);
 
-    const folder = `storybook/print/${order._id}`;
-    const stamp = Date.now();
-    const [coverUpload, contentUpload] = await Promise.all([
-      this.cloudinaryService.uploadBuffer(cover, `cover-${stamp}.pdf`, folder, 'raw'),
-      this.cloudinaryService.uploadBuffer(
-        content.buffer,
-        `content-${stamp}.pdf`,
-        folder,
-        'raw',
-      ),
-    ]);
-
-    const address = order.shippingAddress;
     try {
-      const remote = await this.client.createOrder({
-        id: String(order._id),
-        items: [
-          {
-            productId: PRODUCT_ID,
-            pageCount: content.pageCount,
-            quantity: order.quantity,
-            options: [
-              ...FIXED_OPTIONS,
-              { id: 'storage_box', value: order.giftBox ? 'yes' : 'no' },
-            ],
-            files: { content: contentUpload.url, cover: coverUpload.url },
+      let remote: PrintApiOrder;
+      if (order.printApiOrderId) {
+        // Earlier attempt created the order but the upload failed: resume it.
+        remote = await this.client.getOrder(order.printApiOrderId);
+      } else {
+        const address = order.shippingAddress;
+        // No `files` here: Print API then waits for our direct uploads.
+        remote = await this.client.createOrder({
+          id: String(order._id),
+          items: [
+            {
+              productId: PRODUCT_ID,
+              pageCount: content.pageCount,
+              quantity: order.quantity,
+              options: [
+                ...FIXED_OPTIONS,
+                { id: 'storage_box', value: order.giftBox ? 'yes' : 'no' },
+              ],
+            },
+          ],
+          shipping: {
+            address: {
+              name: address.name || 'Customer',
+              line1: address.line1,
+              ...(address.line2 ? { line2: address.line2 } : {}),
+              postCode: address.zip,
+              city: address.city,
+              country: countryCode,
+            },
           },
-        ],
-        shipping: {
-          address: {
-            name: address.name || 'Customer',
-            line1: address.line1,
-            ...(address.line2 ? { line2: address.line2 } : {}),
-            postCode: address.zip,
-            city: address.city,
-            country: countryCode,
-          },
-        },
-      });
+        });
+        order.printApiOrderId = remote.id;
+        order.printApiStatus = remote.status;
+        order.printApiSentAt = new Date();
+        order.printPageCount = content.pageCount;
+        await order.save();
+      }
 
-      order.printApiOrderId = remote.id;
-      order.printApiStatus = remote.status;
-      order.printApiSentAt = new Date();
-      order.printCoverUrl = coverUpload.url;
-      order.printContentUrl = contentUpload.url;
-      order.printPageCount = content.pageCount;
+      const files = remote.items?.[0]?.files;
+      const contentUploadUrl = files?.content?.uploadUrl;
+      const coverUploadUrl = files?.cover?.uploadUrl;
+      if (!contentUploadUrl || !coverUploadUrl) {
+        throw new BadGatewayException(
+          'Print API did not return upload URLs for this order',
+        );
+      }
+
+      await this.client.uploadFile(contentUploadUrl, content.buffer);
+      await this.client.uploadFile(coverUploadUrl, cover);
+
+      order.printFilesUploadedAt = new Date();
       order.printApiError = undefined;
       await order.save();
       return order;
-    } catch (error: any) {
-      order.printApiError = String(error?.message || error).slice(0, 1000);
+    } catch (error: unknown) {
+      order.printApiError = this.formatError(error).slice(0, 1000);
       await order.save();
       throw error;
     }
@@ -167,7 +177,9 @@ export class PrintApiOrderService {
   async syncOrder(orderId: string) {
     const order = await this.findOrder(orderId);
     if (!order.printApiOrderId) {
-      throw new BadRequestException('This order was not sent to the printer yet');
+      throw new BadRequestException(
+        'This order was not sent to the printer yet',
+      );
     }
 
     const remote = await this.client.getOrder(order.printApiOrderId);
@@ -178,7 +190,7 @@ export class PrintApiOrderService {
 
     if (remote.status === 'Cancelled') {
       this.logger.warn(
-        `Print API cancelled order ${remote.id} (our order ${order._id}) - needs admin follow-up`,
+        `Print API cancelled order ${remote.id} (our order ${String(order._id)}) - needs admin follow-up`,
       );
     }
 
@@ -188,7 +200,8 @@ export class PrintApiOrderService {
         { _id: order._id, status: PrintOrderStatus.PRINTING },
         { $set: { status: PrintOrderStatus.SHIPPED } },
       );
-      if (moved.modifiedCount > 0) await this.sendShippedEmail(String(order._id));
+      if (moved.modifiedCount > 0)
+        await this.sendShippedEmail(String(order._id));
     }
 
     return this.printOrderModel.findById(order._id);
@@ -200,7 +213,9 @@ export class PrintApiOrderService {
       .findOne({ printApiOrderId })
       .select('_id');
     if (!order) {
-      this.logger.warn(`Print API webhook for unknown order ${printApiOrderId}`);
+      this.logger.warn(
+        `Print API webhook for unknown order ${printApiOrderId}`,
+      );
       return;
     }
     await this.syncOrder(String(order._id));
@@ -213,11 +228,17 @@ export class PrintApiOrderService {
       .populate('book', 'title language');
     if (!order) return;
 
-    const customer = order.user as any;
-    const book = order.book as any;
+    const customer = order.user as
+      | { name?: string; email?: string; language?: string }
+      | undefined;
+    const book = order.book as
+      | { title?: string; language?: string }
+      | undefined;
     const recipient = customer?.email || order.customerEmail;
     if (!recipient) {
-      this.logger.warn(`No customer email available for print order ${order._id}`);
+      this.logger.warn(
+        `No customer email available for print order ${String(order._id)}`,
+      );
       return;
     }
 
@@ -232,10 +253,20 @@ export class PrintApiOrderService {
         status: 'SHIPPED',
         language: book?.language || customer?.language,
       })
-      .catch((emailError) =>
+      .catch((emailError: unknown) => {
         this.logger.error(
-          `Failed to send shipped email for print order ${order._id}: ${emailError?.message}`,
-        ),
-      );
+          `Failed to send shipped email for print order ${String(order._id)}: ${this.formatError(emailError)}`,
+        );
+      });
+  }
+
+  private formatError(err: unknown): string {
+    if (err instanceof Error) return err.message;
+    if (typeof err === 'string') return err;
+    try {
+      return JSON.stringify(err) ?? 'Unknown error';
+    } catch {
+      return 'Unknown error';
+    }
   }
 }
