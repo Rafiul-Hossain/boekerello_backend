@@ -26,6 +26,37 @@ export class PrintOrder {
   @Prop({ default: 0 })
   shippingFee?: number;
 
+  @Prop({ default: false })
+  giftBox?: boolean;
+
+  @Prop({ default: 0 })
+  giftBoxFee?: number;
+
+  // ---- Print shop (Print API) ----
+  @Prop({ index: true })
+  printApiOrderId?: string;
+
+  @Prop()
+  printApiStatus?: string; // Created | Processing | Shipped | Cancelled
+
+  @Prop()
+  printApiSentAt?: Date;
+
+  @Prop()
+  printApiError?: string;
+
+  @Prop()
+  printCoverUrl?: string;
+
+  @Prop()
+  printContentUrl?: string;
+
+  @Prop()
+  printPageCount?: number;
+
+  @Prop()
+  trackingUrl?: string;
+
   @Prop({ index: true })
   stripeSessionId?: string;
 

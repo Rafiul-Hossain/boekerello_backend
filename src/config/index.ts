@@ -5,6 +5,7 @@ import databaseConfig from './database.config';
 import emailConfig from './email.config';
 import aiConfig from './ai.config';
 import openaiConfig from './openai.config';
+import printApiConfig from './print-api.config';
 
 export {
   appConfig,
@@ -14,6 +15,7 @@ export {
   emailConfig,
   aiConfig,
   openaiConfig,
+  printApiConfig,
 };
 
 export default [
@@ -24,4 +26,5 @@ export default [
   emailConfig,
   aiConfig,
   openaiConfig,
+  printApiConfig,
 ];

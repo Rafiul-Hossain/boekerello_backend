@@ -47,6 +47,10 @@ export class PaymentsService {
     return Math.round(amount * 100);
   }
 
+  private roundMoney(amount: number) {
+    return Math.round(amount * 100) / 100;
+  }
+
   private get frontendUrl() {
     return this.configService.get<string>('app.frontendUrl');
   }
@@ -182,6 +186,10 @@ export class PaymentsService {
       throw new BadRequestException('Shipping is not available for this country');
     }
 
+    const giftBox = dto.giftBox === true;
+    const giftBoxTotal = (quantity: number) =>
+      giftBox ? this.roundMoney(PRICING.GIFT_BOX_PRICE_PER_COPY * quantity) : 0;
+
     const customerEmail = await this.getEmail(userId);
     const orders = await this.printOrderModel.insertMany(
       checkoutItems.map((item, index) => ({
@@ -190,7 +198,13 @@ export class PaymentsService {
         quantity: item.quantity,
         pricePerCopy: item.pricePerCopy,
         shippingFee: index === 0 ? shippingFee : 0,
-        totalAmount: index === 0 ? item.subtotal + shippingFee : item.subtotal,
+        giftBox,
+        giftBoxFee: giftBoxTotal(item.quantity),
+        totalAmount: this.roundMoney(
+          item.subtotal +
+            giftBoxTotal(item.quantity) +
+            (index === 0 ? shippingFee : 0),
+        ),
         shippingAddress: dto.shippingAddress,
         status: PrintOrderStatus.PAYMENT_PENDING,
         customerEmail,
@@ -213,6 +227,16 @@ export class PaymentsService {
               },
             },
           })),
+          ...(giftBox
+            ? checkoutItems.map((item) => ({
+                quantity: item.quantity,
+                price_data: {
+                  currency: PRICING.CURRENCY,
+                  unit_amount: this.toCents(PRICING.GIFT_BOX_PRICE_PER_COPY),
+                  product_data: { name: 'Gift box' },
+                },
+              }))
+            : []),
           {
             quantity: 1,
             price_data: {
