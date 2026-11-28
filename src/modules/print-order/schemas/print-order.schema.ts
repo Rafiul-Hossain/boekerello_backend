@@ -26,6 +26,14 @@ export class PrintOrder {
   @Prop({ default: 0 })
   shippingFee?: number;
 
+  // Optional gift box (Geschenkendoos). Like shipping, the fee is only set on
+  // the first order of a multi-item checkout.
+  @Prop({ default: false })
+  giftBox?: boolean;
+
+  @Prop({ default: 0 })
+  giftBoxFee?: number;
+
   @Prop({ index: true })
   stripeSessionId?: string;
 

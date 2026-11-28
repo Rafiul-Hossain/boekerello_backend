@@ -182,6 +182,9 @@ export class PaymentsService {
       throw new BadRequestException('Shipping is not available for this country');
     }
 
+    const giftBox = dto.giftBox === true;
+    const giftBoxFee = giftBox ? PRICING.GIFT_BOX_PRICE : 0;
+
     const customerEmail = await this.getEmail(userId);
     const orders = await this.printOrderModel.insertMany(
       checkoutItems.map((item, index) => ({
@@ -190,7 +193,12 @@ export class PaymentsService {
         quantity: item.quantity,
         pricePerCopy: item.pricePerCopy,
         shippingFee: index === 0 ? shippingFee : 0,
-        totalAmount: index === 0 ? item.subtotal + shippingFee : item.subtotal,
+        giftBox,
+        giftBoxFee: index === 0 ? giftBoxFee : 0,
+        totalAmount:
+          index === 0
+            ? item.subtotal + shippingFee + giftBoxFee
+            : item.subtotal,
         shippingAddress: dto.shippingAddress,
         status: PrintOrderStatus.PAYMENT_PENDING,
         customerEmail,
@@ -223,6 +231,18 @@ export class PaymentsService {
               },
             },
           },
+          ...(giftBox
+            ? [
+                {
+                  quantity: 1,
+                  price_data: {
+                    currency: PRICING.CURRENCY,
+                    unit_amount: this.toCents(giftBoxFee),
+                    product_data: { name: 'Gift box (Geschenkendoos)' },
+                  },
+                },
+              ]
+            : []),
         ],
         client_reference_id: userId,
         metadata: { type: PAYMENT_TYPE.PRINT, userId },

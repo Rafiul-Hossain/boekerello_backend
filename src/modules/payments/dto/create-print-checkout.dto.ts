@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsIn,
   IsInt,
   IsMongoId,
@@ -70,6 +71,14 @@ export class CreatePrintCheckoutDto {
   @Min(1)
   @Type(() => Number)
   quantity?: number;
+
+  @ApiPropertyOptional({
+    description: 'Add the optional gift box (Geschenkendoos) to the order',
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  giftBox?: boolean;
 
   @ApiProperty({ description: 'Shipping address for the printed book' })
   @ValidateNested()
