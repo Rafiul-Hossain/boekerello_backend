@@ -73,7 +73,8 @@ export class CreatePrintCheckoutDto {
   quantity?: number;
 
   @ApiPropertyOptional({
-    description: 'Add the optional gift box (Geschenkendoos) to the order',
+    description: 'Add the optional gift box (charged per copy)',
+    example: false,
     default: false,
   })
   @IsOptional()

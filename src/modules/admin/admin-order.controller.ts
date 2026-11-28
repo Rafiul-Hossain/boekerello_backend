@@ -1,5 +1,5 @@
 import { Controller, Get, Patch, Param, Query, Body } from '@nestjs/common';
-import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { ApiTags, ApiBearerAuth, ApiOperation, ApiQuery } from '@nestjs/swagger';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { RoleType } from '../../common/enums/role.enum';
 import { AdminOrderService } from './admin-order.service';
@@ -22,6 +22,10 @@ export class AdminOrderController {
 
   @Get()
   @ApiOperation({ summary: 'Orders table — filter tabs + search + pagination' })
+  @ApiQuery({ name: 'status', required: false, enum: PrintOrderStatus })
+  @ApiQuery({ name: 'search', required: false, type: String })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'limit', required: false, type: Number })
   async findAll(
     @Query('status') status?: PrintOrderStatus,
     @Query('search') search?: string,
