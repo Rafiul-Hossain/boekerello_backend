@@ -47,6 +47,10 @@ export class PaymentsService {
     return Math.round(amount * 100);
   }
 
+  private roundMoney(amount: number) {
+    return Math.round(amount * 100) / 100;
+  }
+
   private get frontendUrl() {
     return this.configService.get<string>('app.frontendUrl');
   }
@@ -183,7 +187,8 @@ export class PaymentsService {
     }
 
     const giftBox = dto.giftBox === true;
-    const giftBoxFee = giftBox ? PRICING.GIFT_BOX_PRICE : 0;
+    const giftBoxTotal = (quantity: number) =>
+      giftBox ? this.roundMoney(PRICING.GIFT_BOX_PRICE_PER_COPY * quantity) : 0;
 
     const customerEmail = await this.getEmail(userId);
     const orders = await this.printOrderModel.insertMany(
@@ -194,11 +199,12 @@ export class PaymentsService {
         pricePerCopy: item.pricePerCopy,
         shippingFee: index === 0 ? shippingFee : 0,
         giftBox,
-        giftBoxFee: index === 0 ? giftBoxFee : 0,
-        totalAmount:
-          index === 0
-            ? item.subtotal + shippingFee + giftBoxFee
-            : item.subtotal,
+        giftBoxFee: giftBoxTotal(item.quantity),
+        totalAmount: this.roundMoney(
+          item.subtotal +
+            giftBoxTotal(item.quantity) +
+            (index === 0 ? shippingFee : 0),
+        ),
         shippingAddress: dto.shippingAddress,
         status: PrintOrderStatus.PAYMENT_PENDING,
         customerEmail,
@@ -221,6 +227,16 @@ export class PaymentsService {
               },
             },
           })),
+          ...(giftBox
+            ? checkoutItems.map((item) => ({
+                quantity: item.quantity,
+                price_data: {
+                  currency: PRICING.CURRENCY,
+                  unit_amount: this.toCents(PRICING.GIFT_BOX_PRICE_PER_COPY),
+                  product_data: { name: 'Gift box' },
+                },
+              }))
+            : []),
           {
             quantity: 1,
             price_data: {
@@ -231,18 +247,6 @@ export class PaymentsService {
               },
             },
           },
-          ...(giftBox
-            ? [
-                {
-                  quantity: 1,
-                  price_data: {
-                    currency: PRICING.CURRENCY,
-                    unit_amount: this.toCents(giftBoxFee),
-                    product_data: { name: 'Gift box (Geschenkendoos)' },
-                  },
-                },
-              ]
-            : []),
         ],
         client_reference_id: userId,
         metadata: { type: PAYMENT_TYPE.PRINT, userId },

@@ -19,6 +19,7 @@ import { RolesGuard } from './common/guards/roles.guard';
 import { ReviewModule } from './modules/review/review.module';
 import { TranscribeModule } from './modules/transcribe/transcribe.module';
 import { ContactModule } from './modules/contact/contact.module';
+import { PrintApiModule } from './modules/print-api/print-api.module';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -49,6 +50,7 @@ import { ContactModule } from './modules/contact/contact.module';
     ReviewModule,
     TranscribeModule,
     ContactModule,
+    PrintApiModule,
   ],
   controllers: [AppController],
   providers: [
