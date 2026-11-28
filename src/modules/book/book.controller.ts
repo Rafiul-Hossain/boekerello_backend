@@ -162,9 +162,15 @@ export class BookController {
         result.user._id.toString(),
         result.book._id.toString(),
       );
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const errorMessage =
+        err instanceof Error
+          ? err.message
+          : typeof err === 'string'
+            ? err
+            : (JSON.stringify(err) ?? 'Unknown error');
       this.logger.error(
-        `Checkout creation failed for book ${result.book._id}: ${err.message}`,
+        `Checkout creation failed for book ${result.book._id.toString()}: ${errorMessage}`,
       );
     }
 
@@ -217,14 +223,18 @@ export class BookController {
   @Get(':id/download-link')
   @SkipThrottle()
   @ApiOperation({
-    summary: 'Download a completed book PDF using the signed link from the "book ready" email',
+    summary:
+      'Download a completed book PDF using the signed link from the "book ready" email',
   })
   async downloadPdfByToken(
     @Param('id') id: string,
     @Query('token') token: string,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const { buffer, fileName } = await this.bookService.getPdfDownloadByToken(id, token);
+    const { buffer, fileName } = await this.bookService.getPdfDownloadByToken(
+      id,
+      token,
+    );
     response.set({
       'Content-Type': 'application/pdf',
       'Content-Disposition': `attachment; filename="${fileName}"`,
@@ -242,13 +252,13 @@ export class BookController {
       'Download a completed book as a high-quality PDF with original, uncropped illustrations',
   })
   async downloadPdf(
-    @CurrentUser() user: any,
+    @CurrentUser() user: { _id?: string; id?: string; role?: RoleType },
     @Param('id') id: string,
     @Res({ passthrough: true }) response: Response,
   ) {
     const { buffer, fileName } = await this.bookService.getPdfDownload(
       id,
-      user?._id || user?.id,
+      user?._id || user?.id || '',
       user?.role,
     );
     response.set({
@@ -275,7 +285,9 @@ export class BookController {
   @Post(':id/image-edits/reserve')
   @SkipThrottle()
   @ApiBearerAuth('access-token')
-  @ApiOperation({ summary: 'Use one AI image edit (403 when the book limit is reached)' })
+  @ApiOperation({
+    summary: 'Use one AI image edit (403 when the book limit is reached)',
+  })
   async reserveImageEdit(
     @CurrentUser() user: { _id: string },
     @Param('id') id: string,
@@ -303,7 +315,9 @@ export class BookController {
   @Post(':id/image-edits/release')
   @SkipThrottle()
   @ApiBearerAuth('access-token')
-  @ApiOperation({ summary: 'Give back an image edit after a failed generation' })
+  @ApiOperation({
+    summary: 'Give back an image edit after a failed generation',
+  })
   async releaseImageEdit(
     @CurrentUser() user: { _id: string },
     @Param('id') id: string,
@@ -318,8 +332,15 @@ export class BookController {
   @ApiOperation({
     summary: 'Get one book by id (also used to poll generation status)',
   })
-  async findOne(@CurrentUser() user: any, @Param('id') id: string) {
-    const book = await this.bookService.findOne(id, user?._id || user?.id, user?.role);
+  async findOne(
+    @CurrentUser() user: { _id?: string; id?: string; role?: RoleType },
+    @Param('id') id: string,
+  ) {
+    const book = await this.bookService.findOne(
+      id,
+      user?._id || user?.id || '',
+      user?.role,
+    );
     return { message: 'Book fetched successfully', data: book };
   }
 
