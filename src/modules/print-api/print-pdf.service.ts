@@ -18,7 +18,7 @@ export const PRINT_SPEC = {
   PAGE_HEIGHT_MM: 303,
   CONTENT_PAGES: 30,
   // Cover: 19 mm wrap | back board | spine | front board | 19 mm wrap.
-  COVER_BASE_WIDTH_MM: 477, // Print API width for 24-36 pages (+ extra spine)
+  COVER_BASE_WIDTH_MM: 483, // 19 + 213 + 19 + 213 + 19 (Print API spec is 477)
   COVER_HEIGHT_MM: 342, // 19 + 304 + 19
   WRAP_MM: 19,
   BOARD_WIDTH_MM: 213,
