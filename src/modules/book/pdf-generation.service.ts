@@ -131,6 +131,48 @@ export class PdfGenerationService {
     return Buffer.from(await pdf.save());
   }
 
+  /**
+   * Print shop only (does not touch the customer PDF): two extra pages in the
+   * same style as the story text pages.
+   * Page 1 = title page (used as the right-hand first page of the interior),
+   * page 2 = decoration only, no text (used as the left-hand last page).
+   */
+  async createPrintExtraPages(book: PdfBookInput): Promise<Buffer> {
+    const pdf = await PDFDocument.create();
+    const { titleFont } = await this.embedBookFonts(pdf, book.font);
+
+    const titlePage = pdf.addPage([A4_WIDTH, A4_HEIGHT]);
+    this.drawPrintTextPageBackground(titlePage, true);
+    this.drawCenteredTextBlock(
+      titlePage,
+      book.title || 'Your Magical Storybook',
+      titleFont,
+      {
+        x: 103,
+        width: 390,
+        y: A4_HEIGHT / 2,
+        size: 28,
+        leading: 1.25,
+        maxLines: 4,
+      },
+    );
+
+    const endPage = pdf.addPage([A4_WIDTH, A4_HEIGHT]);
+    this.drawPrintTextPageBackground(endPage, false);
+    return Buffer.from(await pdf.save());
+  }
+
+  private drawPrintTextPageBackground(page: PdfPage, mirror: boolean) {
+    page.drawRectangle({
+      x: 0,
+      y: 0,
+      width: A4_WIDTH,
+      height: A4_HEIGHT,
+      color: this.hexToRgb(TEXT_PANEL_PAPER),
+    });
+    this.drawTextPageDecorations(page, 0, mirror);
+  }
+
   private async embedBookFonts(pdf: PDFDocument, font: FontType) {
     const presets: Record<
       FontType,
