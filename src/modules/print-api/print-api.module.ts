@@ -9,6 +9,7 @@ import { PrintPdfService } from './print-pdf.service';
 import { PrintApiOrderService } from './print-api-order.service';
 import { PrintApiAdminController } from './print-api-admin.controller';
 import { PrintApiWebhookController } from './print-api-webhook.controller';
+import { PdfGenerationService } from '../book/pdf-generation.service';
 
 @Module({
   imports: [
@@ -18,7 +19,12 @@ import { PrintApiWebhookController } from './print-api-webhook.controller';
     EmailModule,
   ],
   controllers: [PrintApiAdminController, PrintApiWebhookController],
-  providers: [PrintApiClientService, PrintPdfService, PrintApiOrderService],
+  providers: [
+    PrintApiClientService,
+    PrintPdfService,
+    PrintApiOrderService,
+    PdfGenerationService,
+  ],
   exports: [PrintApiOrderService],
 })
 export class PrintApiModule {}

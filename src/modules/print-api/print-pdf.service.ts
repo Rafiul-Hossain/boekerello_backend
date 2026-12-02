@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import {
   PDFDocument,
-  PDFFont,
+  PDFEmbeddedPage,
   PDFPage,
   StandardFonts,
   degrees,
@@ -11,113 +11,120 @@ import {
 const MM = 72 / 25.4;
 const mm = (value: number) => value * MM;
 
-/** Print API product book_hc_a4_lig (hardcover, A4 landscape). */
+/** Print API product boek_hc_a4_sta (hardcover, A4 portrait). */
 export const PRINT_SPEC = {
-  CONTENT_WIDTH_MM: 303, // incl. 3 mm bleed
-  CONTENT_HEIGHT_MM: 216,
-  MIN_PAGES: 24,
-  MAX_PAGES: 400,
-  COVER_BASE_WIDTH_MM: 646, // incl. bleed and the 6 mm base spine
-  COVER_HEIGHT_MM: 253,
-  COVER_BLEED_MM: 19,
-  BASE_SPINE_MM: 6,
+  // Interior: A4 portrait + 3 mm bleed on all sides, exactly 30 single pages.
+  PAGE_WIDTH_MM: 216,
+  PAGE_HEIGHT_MM: 303,
+  CONTENT_PAGES: 30,
+  // Cover: 19 mm wrap | back board | spine | front board | 19 mm wrap.
+  COVER_BASE_WIDTH_MM: 477, // Print API width for 24-36 pages (+ extra spine)
+  COVER_HEIGHT_MM: 342, // 19 + 304 + 19
+  WRAP_MM: 19,
+  BOARD_WIDTH_MM: 213,
+  BOARD_HEIGHT_MM: 304,
   PAPER_THICKNESS_MM: 0.1432,
+  MIN_PAGES: 24,
 } as const;
 
-// The designed spreads are left/right pairs, so the first interior page has to
-// be a blank right-hand page to keep every pair facing each other.
-const LEADING_BLANK_PAGE = true;
-
-const PAPER = rgb(255 / 255, 254 / 255, 252 / 255);
-const COVER_BG = rgb(0.99, 0.965, 0.92);
-const SPINE_BG = rgb(0.95, 0.9, 0.83);
+const PAPER = rgb(255 / 255, 254 / 255, 252 / 255); // book background colour
 const INK = rgb(36 / 255, 33 / 255, 36 / 255);
 
 type Box = { left: number; bottom: number; right: number; top: number };
 
 @Injectable()
 export class PrintPdfService {
-  /** Extra spine thickness (mm) on top of the 6 mm base for a hardcover. */
+  /** Extra spine thickness (mm) on top of the base width for a hardcover. */
   getSpineExtraMm(pageCount: number) {
     return Math.max(
       0,
       Math.floor(
-        ((pageCount - PRINT_SPEC.MIN_PAGES) / 2) * PRINT_SPEC.PAPER_THICKNESS_MM,
+        ((pageCount - PRINT_SPEC.MIN_PAGES) / 2) *
+          PRINT_SPEC.PAPER_THICKNESS_MM,
       ),
     );
   }
 
-  /** Builds both print files from the book's normal (customer) PDF. */
+  /**
+   * Builds both print files from the book's normal customer PDF
+   * (page 1 = front cover, last page = back cover, pages between = spreads)
+   * and the 2 extra pages (title page + decoration-only page).
+   */
   async buildFiles(
     source: Buffer,
-    meta: { title?: string; backCoverText?: string },
+    extraPages: Buffer,
+    meta: { title?: string },
   ) {
-    const content = await this.buildContent(source);
+    const content = await this.buildContent(source, extraPages);
     const cover = await this.buildCover(source, {
       pageCount: content.pageCount,
       title: meta.title,
-      backCoverText: meta.backCoverText,
     });
     return { content, cover };
   }
 
   /**
-   * Interior file: every page of the customer PDF except the cover, spreads
-   * split into single pages, each placed on a 303 x 216 mm landscape page.
+   * File 1 - interior: exactly 30 single pages of 216 x 303 mm.
+   * Page 1 (right-hand) = title page, pages 2-29 = the 14 spreads split down
+   * the middle (2-3, 4-5, ...), page 30 (left-hand) = decoration only.
    */
-  async buildContent(source: Buffer) {
+  async buildContent(source: Buffer, extraPages: Buffer) {
     const src = await PDFDocument.load(source);
+    const extra = await PDFDocument.load(extraPages);
     const srcPages = src.getPages();
-    if (srcPages.length < 2) {
-      throw new BadRequestException('The book PDF has no interior pages');
+    const isSpread = (page: PDFPage) => page.getWidth() > page.getHeight();
+
+    const spreads = srcPages.slice(1, -1);
+    if (
+      srcPages.length < 3 ||
+      isSpread(srcPages[0]) ||
+      isSpread(srcPages[srcPages.length - 1]) ||
+      spreads.some((page) => !isSpread(page))
+    ) {
+      throw new BadRequestException(
+        'Unexpected book PDF structure: expected a front cover, spreads and a back page.',
+      );
+    }
+    const neededPages = PRINT_SPEC.CONTENT_PAGES - 2;
+    if (spreads.length * 2 !== neededPages) {
+      // Per the client's rule: do not add or remove pages, stop and ask.
+      throw new BadRequestException(
+        `The book has ${spreads.length} spreads (${spreads.length * 2} pages) but the interior needs exactly ${neededPages} pages between the title page and the last page. Nothing was added or removed; please ask the client how to handle this book.`,
+      );
     }
 
     const pages: PDFPage[] = [];
     const boxes: Box[] = [];
-    for (const page of srcPages.slice(1)) {
+    for (const page of spreads) {
       const w = page.getWidth();
       const h = page.getHeight();
-      if (w > h) {
-        // wide spread -> left half + right half
-        pages.push(page, page);
-        boxes.push(
-          { left: 0, bottom: 0, right: w / 2, top: h },
-          { left: w / 2, bottom: 0, right: w, top: h },
-        );
-      } else {
-        pages.push(page);
-        boxes.push({ left: 0, bottom: 0, right: w, top: h });
-      }
+      pages.push(page, page);
+      boxes.push(
+        { left: 0, bottom: 0, right: w / 2, top: h },
+        { left: w / 2, bottom: 0, right: w, top: h },
+      );
     }
 
     const out = await PDFDocument.create();
-    // One embedPages call, so images shared by both halves are stored once.
-    const embedded = await out.embedPages(pages, boxes);
-    const pageW = mm(PRINT_SPEC.CONTENT_WIDTH_MM);
-    const pageH = mm(PRINT_SPEC.CONTENT_HEIGHT_MM);
+    // One embedPages call per source, so images shared by both halves are stored once.
+    const halves = await out.embedPages(pages, boxes);
+    const [titlePage, endPage] = await out.embedPages(extra.getPages());
 
-    const addBlank = () => {
-      const blank = out.addPage([pageW, pageH]);
-      blank.drawRectangle({ x: 0, y: 0, width: pageW, height: pageH, color: PAPER });
+    const pageW = mm(PRINT_SPEC.PAGE_WIDTH_MM);
+    const pageH = mm(PRINT_SPEC.PAGE_HEIGHT_MM);
+    const addPage = (embedded: PDFEmbeddedPage) => {
+      const page = out.addPage([pageW, pageH]);
+      page.drawPage(embedded, { x: 0, y: 0, width: pageW, height: pageH });
     };
 
-    if (LEADING_BLANK_PAGE) addBlank();
-    for (const item of embedded) {
-      const page = out.addPage([pageW, pageH]);
-      page.drawRectangle({ x: 0, y: 0, width: pageW, height: pageH, color: PAPER });
-      const scale = pageH / item.height;
-      const width = item.width * scale;
-      page.drawPage(item, { x: (pageW - width) / 2, y: 0, width, height: pageH });
-    }
-    // Print API wants an even page count of at least 24.
-    while (
-      out.getPageCount() < PRINT_SPEC.MIN_PAGES ||
-      out.getPageCount() % 2 !== 0
-    ) {
-      addBlank();
-    }
-    if (out.getPageCount() > PRINT_SPEC.MAX_PAGES) {
-      throw new BadRequestException('The book has too many pages to print');
+    addPage(titlePage); // page 1 (right-hand)
+    halves.forEach(addPage); // pages 2-29
+    addPage(endPage); // page 30 (left-hand)
+
+    if (out.getPageCount() !== PRINT_SPEC.CONTENT_PAGES) {
+      throw new BadRequestException(
+        `The interior must have exactly ${PRINT_SPEC.CONTENT_PAGES} pages, got ${out.getPageCount()}.`,
+      );
     }
 
     return {
@@ -126,107 +133,134 @@ export class PrintPdfService {
     };
   }
 
-  /** Cover file: back + spine + front on one wide page. */
+  /**
+   * File 2 - cover: one page, 19 mm wrap | back | spine | front | 19 mm wrap,
+   * plus a 19 mm wrap at the top and bottom. Front = page 1 of the book PDF,
+   * back = last page. The illustration is mirrored into the wrap zone.
+   */
   async buildCover(
     source: Buffer,
-    options: { pageCount: number; title?: string; backCoverText?: string },
+    options: { pageCount: number; title?: string },
   ) {
     const extraMm = this.getSpineExtraMm(options.pageCount);
-    const spineMm = PRINT_SPEC.BASE_SPINE_MM + extraMm;
-    const W = mm(PRINT_SPEC.COVER_BASE_WIDTH_MM + extraMm);
-    const H = mm(PRINT_SPEC.COVER_HEIGHT_MM);
+    const widthMm = PRINT_SPEC.COVER_BASE_WIDTH_MM + extraMm;
+    const heightMm = PRINT_SPEC.COVER_HEIGHT_MM;
+    const spineMm =
+      widthMm - 2 * PRINT_SPEC.WRAP_MM - 2 * PRINT_SPEC.BOARD_WIDTH_MM;
+
+    const W = mm(widthMm);
+    const H = mm(heightMm);
+    const wrap = mm(PRINT_SPEC.WRAP_MM);
+    const boardW = mm(PRINT_SPEC.BOARD_WIDTH_MM);
+    const boardH = mm(PRINT_SPEC.BOARD_HEIGHT_MM);
     const S = mm(spineMm);
-    const panelW = (W - S) / 2; // width of the back panel and of the front panel
 
     const src = await PDFDocument.load(source);
+    const srcPages = src.getPages();
+    if (srcPages.length < 3) {
+      throw new BadRequestException(
+        'The book PDF has no front and back cover pages',
+      );
+    }
+
     const out = await PDFDocument.create();
-    const [front] = await out.embedPages([src.getPages()[0]]);
-    const font = await out.embedFont(StandardFonts.Helvetica);
-    const boldFont = await out.embedFont(StandardFonts.HelveticaBold);
+    const [front, back] = await out.embedPages([
+      srcPages[0],
+      srcPages[srcPages.length - 1],
+    ]);
+    const font = await out.embedFont(StandardFonts.TimesRomanBold);
 
     const page = out.addPage([W, H]);
-    page.drawRectangle({ x: 0, y: 0, width: W, height: H, color: COVER_BG });
-    page.drawRectangle({ x: panelW, y: 0, width: S, height: H, color: SPINE_BG });
+    page.drawRectangle({ x: 0, y: 0, width: W, height: H, color: PAPER });
 
-    // Front cover: the customer's cover page, kept inside the safe area.
-    const edge = mm(PRINT_SPEC.COVER_BLEED_MM + 10); // outer edge: bleed + safe margin
-    const hinge = mm(10); // next to the spine
-    const frontX = panelW + S + hinge;
-    const availW = panelW - hinge - edge;
-    const availH = H - 2 * edge;
-    const scale = Math.min(availH / front.height, availW / front.width);
-    const fw = front.width * scale;
-    const fh = front.height * scale;
-    page.drawPage(front, {
-      x: frontX + (availW - fw) / 2,
-      y: (H - fh) / 2,
-      width: fw,
-      height: fh,
+    const backX = wrap;
+    const frontX = wrap + boardW + S;
+    this.drawBoard(page, back, backX, wrap, boardW, boardH, 'left');
+    this.drawBoard(page, front, frontX, wrap, boardW, boardH, 'right');
+
+    // Spine: strip in the book's background colour, full height.
+    page.drawRectangle({
+      x: backX + boardW,
+      y: 0,
+      width: S,
+      height: H,
+      color: PAPER,
     });
 
-    // Back cover: back-cover text + brand.
-    const backBoxW = Math.min(mm(110), panelW - 2 * edge);
-    const backX = (panelW - backBoxW) / 2;
-    const text = this.toWinAnsi(options.backCoverText || '');
-    if (text) {
-      const size = 13;
-      const lines = this.wrapText(text, font, size, backBoxW);
-      let y = H / 2 + (lines.length * size * 1.5) / 2;
-      for (const line of lines) {
-        page.drawText(line, { x: backX, y, size, font, color: INK });
-        y -= size * 1.5;
-      }
-    }
-    const brand = 'Boekerello';
-    page.drawText(brand, {
-      x: (panelW - boldFont.widthOfTextAtSize(brand, 14)) / 2,
-      y: edge,
-      size: 14,
-      font: boldFont,
-      color: INK,
-    });
-
-    // Spine title only when the spine is wide enough to read.
+    // Spine title: centred, reading top to bottom, small.
     const title = this.toWinAnsi(options.title || '');
-    if (title && spineMm >= 8) {
-      const size = 11;
-      const width = boldFont.widthOfTextAtSize(title, size);
+    if (title) {
+      const maxLength = H - 2 * mm(PRINT_SPEC.WRAP_MM + 15);
+      let size = 14;
+      while (size > 6 && font.widthOfTextAtSize(title, size) > maxLength) {
+        size -= 0.5;
+      }
+      const width = font.widthOfTextAtSize(title, size);
       page.drawText(title, {
-        x: panelW + S / 2 + size * 0.35,
+        x: backX + boardW + S / 2 - size * 0.35,
         y: H / 2 + width / 2,
         size,
-        font: boldFont,
+        font,
         color: INK,
         rotate: degrees(-90),
       });
     }
 
-    return Buffer.from(await out.save());
+    return {
+      buffer: Buffer.from(await out.save()),
+      widthMm,
+      heightMm,
+    };
   }
 
-  /** Helvetica only supports WinAnsi characters; drop anything else. */
+  /**
+   * Draws a cover page to fill a board, then mirrors it into the wrap zone on
+   * the outer side, top and bottom (and the corners) so no white edge shows
+   * after folding. Anything outside the page is clipped by the page box.
+   */
+  private drawBoard(
+    page: PDFPage,
+    embedded: PDFEmbeddedPage,
+    x: number,
+    y: number,
+    boardW: number,
+    boardH: number,
+    outerSide: 'left' | 'right',
+  ) {
+    const scale = Math.max(boardW / embedded.width, boardH / embedded.height);
+    const w = embedded.width * scale;
+    const h = embedded.height * scale;
+    const dx = x + (boardW - w) / 2;
+    const dy = y + (boardH - h) / 2;
+
+    const outerEdge = outerSide === 'left' ? x : x + boardW;
+    const xVariants = [
+      { x: dx, width: w },
+      { x: 2 * outerEdge - dx, width: -w },
+    ];
+    const yVariants = [
+      { y: dy, height: h },
+      { y: 2 * y - dy, height: -h }, // mirrored over the bottom edge
+      { y: 2 * (y + boardH) - dy, height: -h }, // mirrored over the top edge
+    ];
+
+    // Mirrored copies first, the real page on top of them.
+    for (const xv of xVariants) {
+      for (const yv of yVariants) {
+        if (xv === xVariants[0] && yv === yVariants[0]) continue;
+        page.drawPage(embedded, { ...xv, ...yv });
+      }
+    }
+    page.drawPage(embedded, { ...xVariants[0], ...yVariants[0] });
+  }
+
+  /** Base PDF fonts only support WinAnsi characters; drop anything else. */
   private toWinAnsi(text: string) {
     return text
-      .replace(/\r/g, '')
-      .replace(/\t/g, ' ')
-      .replace(/[^\n\x20-\x7E\xA0-\xFF\u2018\u2019\u201C\u201D\u2013\u2014\u2026\u20AC]/g, '');
-  }
-
-  private wrapText(text: string, font: PDFFont, size: number, maxWidth: number) {
-    const lines: string[] = [];
-    for (const paragraph of text.split('\n')) {
-      let current = '';
-      for (const word of paragraph.split(/\s+/).filter(Boolean)) {
-        const test = current ? `${current} ${word}` : word;
-        if (font.widthOfTextAtSize(test, size) <= maxWidth) {
-          current = test;
-        } else {
-          if (current) lines.push(current);
-          current = word;
-        }
-      }
-      lines.push(current);
-    }
-    return lines;
+      .replace(/[\r\n\t]/g, ' ')
+      .replace(
+        /[^\x20-\x7E\xA0-\xFF\u2018\u2019\u201C\u201D\u2013\u2014\u2026\u20AC]/g,
+        '',
+      );
   }
 }

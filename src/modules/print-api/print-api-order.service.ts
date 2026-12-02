@@ -22,8 +22,9 @@ import {
   PrintApiOrder,
 } from './print-api-client.service';
 import { PrintPdfService } from './print-pdf.service';
+import { PdfGenerationService } from '../book/pdf-generation.service';
 
-const PRODUCT_ID = 'boek_hc_a4_lig';
+const PRODUCT_ID = 'boek_hc_a4_sta';
 
 // Fixed choices from the client; storage_box (gift box) depends on the order.
 const FIXED_OPTIONS = [
@@ -52,6 +53,7 @@ export class PrintApiOrderService {
     private readonly emailService: EmailService,
     private readonly client: PrintApiClientService,
     private readonly printPdfService: PrintPdfService,
+    private readonly pdfGenerationService: PdfGenerationService,
   ) {}
 
   private async findOrder(id: string) {
@@ -74,20 +76,33 @@ export class PrintApiOrderService {
       RoleType.ADMIN,
     );
 
-    return this.printPdfService.buildFiles(buffer, {
+    // Title page + decoration-only page, in the same style as the text pages.
+    const extraPages = await this.pdfGenerationService.createPrintExtraPages({
+      pages: [],
       title: book.title,
-      backCoverText: book.backCoverText,
+      font: book.font,
     });
+
+    const files = await this.printPdfService.buildFiles(buffer, extraPages, {
+      title: book.title,
+    });
+    return { ...files, title: book.title };
   }
 
   /** Admin preview: returns one of the two print PDFs without sending anything. */
   async preview(orderId: string, file: 'cover' | 'content') {
     const order = await this.findOrder(orderId);
     const files = await this.buildFiles(order);
-    return {
-      buffer: file === 'cover' ? files.cover : files.content.buffer,
-      fileName: `${file}-${String(order._id)}.pdf`,
-    };
+    const name = (files.title || 'book').replace(/[^\w-]+/g, '_').slice(0, 60);
+    return file === 'cover'
+      ? {
+          buffer: files.cover.buffer,
+          fileName: `${name}_cover_${files.cover.widthMm}x${files.cover.heightMm}.pdf`,
+        }
+      : {
+          buffer: files.content.buffer,
+          fileName: `${name}_interior_216x303_${files.content.pageCount}p.pdf`,
+        };
   }
 
   /** Admin approval: build files, upload them and create the Print API order. */
@@ -160,7 +175,7 @@ export class PrintApiOrderService {
       }
 
       await this.client.uploadFile(contentUploadUrl, content.buffer);
-      await this.client.uploadFile(coverUploadUrl, cover);
+      await this.client.uploadFile(coverUploadUrl, cover.buffer);
 
       order.printFilesUploadedAt = new Date();
       order.printApiError = undefined;
