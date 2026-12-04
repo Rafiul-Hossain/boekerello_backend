@@ -96,7 +96,11 @@ export class AdminOrderService {
     return order;
   }
 
-  async updateStatus(id: string, status: PrintOrderStatus) {
+  async updateStatus(
+    id: string,
+    status: PrintOrderStatus,
+    tracking?: { trackingNumber?: string; trackingUrl?: string },
+  ) {
     const order = await this.printOrderModel
       .findById(id)
       .populate('user', 'name email language')
@@ -113,6 +117,10 @@ export class AdminOrderService {
 
     const previousStatus = order.status;
     order.status = status;
+    const trackingNumber = tracking?.trackingNumber?.trim();
+    const trackingUrl = tracking?.trackingUrl?.trim();
+    if (trackingNumber) order.trackingNumber = trackingNumber;
+    if (trackingUrl) order.trackingUrl = trackingUrl;
     await order.save();
 
     if (
@@ -134,6 +142,8 @@ export class AdminOrderService {
             quantity: order.quantity,
             totalAmount: order.totalAmount,
             status,
+            trackingNumber: order.trackingNumber,
+            trackingUrl: order.trackingUrl,
             language: book?.language || customer?.language,
           })
           .catch((emailError) =>

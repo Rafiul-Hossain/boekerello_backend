@@ -66,7 +66,10 @@ export class AdminOrderController {
     @Param('id') id: string,
     @Body() dto: UpdateOrderStatusDto,
   ) {
-    const data = await this.adminOrderService.updateStatus(id, dto.status);
+    const data = await this.adminOrderService.updateStatus(id, dto.status, {
+      trackingNumber: dto.trackingNumber,
+      trackingUrl: dto.trackingUrl,
+    });
     return { message: 'Order status updated successfully', data };
   }
 }

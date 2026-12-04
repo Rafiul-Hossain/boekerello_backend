@@ -201,6 +201,8 @@ export class PrintApiOrderService {
 
     const set: Record<string, any> = { printApiStatus: remote.status };
     if (remote.trackingUrl) set.trackingUrl = remote.trackingUrl;
+    const trackingNumber = remote.trackingNumber || remote.trackingCode;
+    if (trackingNumber) set.trackingNumber = trackingNumber;
     await this.printOrderModel.updateOne({ _id: order._id }, { $set: set });
 
     if (remote.status === 'Cancelled') {
@@ -266,6 +268,8 @@ export class PrintApiOrderService {
         quantity: order.quantity,
         totalAmount: order.totalAmount,
         status: 'SHIPPED',
+        trackingNumber: order.trackingNumber,
+        trackingUrl: order.trackingUrl,
         language: book?.language || customer?.language,
       })
       .catch((emailError: unknown) => {

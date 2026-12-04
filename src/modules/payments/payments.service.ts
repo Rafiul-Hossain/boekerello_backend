@@ -463,6 +463,8 @@ export class PaymentsService {
               bookTitle: order.book?.title || 'Your personalised storybook',
               quantity: order.quantity,
               totalAmount: order.totalAmount,
+              trackingNumber: order.trackingNumber,
+              trackingUrl: order.trackingUrl,
               language: order.book?.language || customer?.language,
             })
             .catch((emailError) =>
