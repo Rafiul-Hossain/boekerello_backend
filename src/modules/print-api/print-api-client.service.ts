@@ -28,6 +28,8 @@ export interface PrintApiOrder {
   id: string;
   status: string; // Created | Processing | Shipped | Cancelled
   trackingUrl?: string;
+  trackingNumber?: string;
+  trackingCode?: string;
   items?: Array<{
     id: string;
     files?: {

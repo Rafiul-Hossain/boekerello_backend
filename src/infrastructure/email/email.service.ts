@@ -102,6 +102,9 @@ const hardcopyOrderCopies = {
     quantity: 'Aantal',
     paymentStatus: 'Betalingsstatus',
     totalPaid: 'Totaal betaald',
+    trackingNumber: 'Track & Trace-code',
+    trackingLink: 'Trackinglink',
+    trackPackage: 'Volg je pakket',
     viewOrderStatus: 'Bekijk bestelstatus',
     footerBrand: 'Boekerello — Gepersonaliseerde verhalenboeken voor elk gezin',
     footerHelp: 'Hulp nodig? Beantwoord deze e-mail en we helpen je graag verder.',
@@ -147,6 +150,9 @@ const hardcopyOrderCopies = {
     quantity: 'Quantité',
     paymentStatus: 'Statut du paiement',
     totalPaid: 'Total payé',
+    trackingNumber: 'Numéro de suivi',
+    trackingLink: 'Lien de suivi',
+    trackPackage: 'Suivre mon colis',
     viewOrderStatus: 'Voir le statut de la commande',
     footerBrand: 'Boekerello — Livres d’histoires personnalisés pour chaque famille',
     footerHelp: 'Besoin d’aide ? Répondez à cet e-mail et nous nous ferons un plaisir de vous aider.',
@@ -192,6 +198,9 @@ const hardcopyOrderCopies = {
     quantity: 'Quantity',
     paymentStatus: 'Payment status',
     totalPaid: 'Total paid',
+    trackingNumber: 'Tracking number',
+    trackingLink: 'Tracking link',
+    trackPackage: 'Track package',
     viewOrderStatus: 'View order status',
     footerBrand: 'Boekerello — Personalised storybooks for every family',
     footerHelp: 'Need help? Reply to this email and we will be happy to assist.',
@@ -374,6 +383,8 @@ export class EmailService implements OnModuleInit {
     bookTitle: string;
     quantity: number;
     totalAmount: number;
+    trackingNumber?: string;
+    trackingUrl?: string;
     language?: string;
   }): Promise<void> {
     await this.sendHardcopyOrderEmail({
@@ -391,6 +402,8 @@ export class EmailService implements OnModuleInit {
     quantity: number;
     totalAmount: number;
     status: 'PRINTING' | 'SHIPPED' | 'DELIVERED';
+    trackingNumber?: string;
+    trackingUrl?: string;
     language?: string;
   }): Promise<void> {
     await this.sendHardcopyOrderEmail({ ...options, type: 'status' });
@@ -405,6 +418,8 @@ export class EmailService implements OnModuleInit {
     totalAmount: number;
     status: 'PRINTING' | 'SHIPPED' | 'DELIVERED';
     type: 'confirmation' | 'status';
+    trackingNumber?: string;
+    trackingUrl?: string;
     language?: string;
   }): Promise<void> {
     const langKey = normalizeEmailLanguage(options.language);
@@ -423,7 +438,10 @@ export class EmailService implements OnModuleInit {
           ...options,
           ...statusCopy,
           langCopy,
-          trackingUrl: this.getHardcopyOrderTrackingUrl(options.orderReference),
+          orderStatusUrl: this.getHardcopyOrderTrackingUrl(
+            options.orderReference,
+          ),
+          carrierTrackingUrl: options.trackingUrl,
         }),
         attachments: [
           {
@@ -504,7 +522,9 @@ export class EmailService implements OnModuleInit {
     bookTitle: string;
     quantity: number;
     totalAmount: number;
-    trackingUrl: string;
+    orderStatusUrl: string;
+    trackingNumber?: string;
+    carrierTrackingUrl?: string;
     badge: string;
     heading: string;
     description: string;
@@ -527,8 +547,28 @@ export class EmailService implements OnModuleInit {
     );
     const safeTitle = escapeHtml(options.bookTitle || 'Boekerello Storybook');
     const safeReference = escapeHtml(options.orderReference);
-    const safeTrackingUrl = escapeHtml(options.trackingUrl);
+    const safeOrderStatusUrl = escapeHtml(options.orderStatusUrl);
+    const rawTrackingNumber = options.trackingNumber?.trim() || '';
+    const safeTrackingNumber = rawTrackingNumber
+      ? escapeHtml(rawTrackingNumber)
+      : '';
+    const rawCarrierUrl = options.carrierTrackingUrl?.trim() || '';
+    const safeCarrierTrackingUrl =
+      rawCarrierUrl && /^https?:\/\//i.test(rawCarrierUrl)
+        ? escapeHtml(rawCarrierUrl)
+        : '';
     const total = `€${Number(options.totalAmount || 0).toFixed(2)}`;
+    const trackingRowsHtml = [
+      safeTrackingNumber
+        ? `<tr class="row"><td class="label">${options.langCopy.trackingNumber}</td><td class="value">${safeTrackingNumber}</td></tr>`
+        : '',
+      safeCarrierTrackingUrl
+        ? `<tr class="row"><td class="label">${options.langCopy.trackingLink}</td><td class="value"><a href="${safeCarrierTrackingUrl}" target="_blank" rel="noopener noreferrer" style="color:#f22978;font-weight:700;text-decoration:underline;word-break:break-all;">${safeCarrierTrackingUrl}</a></td></tr>`
+        : '',
+    ].join('');
+    const trackButtonHtml = safeCarrierTrackingUrl
+      ? `<a href="${safeCarrierTrackingUrl}" target="_blank" rel="noopener noreferrer" class="btn" style="margin:0 6px 8px;">${options.langCopy.trackPackage}</a>`
+      : '';
 
     return `
 <!DOCTYPE html>
@@ -599,11 +639,12 @@ export class EmailService implements OnModuleInit {
               <tr class="row"><td class="label">${options.langCopy.quantity}</td><td class="value">${options.quantity}</td></tr>
               <tr class="row"><td class="label">${options.langCopy.paymentStatus}</td><td class="value paid">● ${escapeHtml(options.statusLabel)}</td></tr>
               <tr class="row"><td class="label">${options.langCopy.totalPaid}</td><td class="value">${total}</td></tr>
+              ${trackingRowsHtml}
             </table>
           </div>
           <p class="notice"><span class="notice-icon">🚚</span>&nbsp;&nbsp;${escapeHtml(options.notice)}</p>
           <div style="text-align:center;padding-top:6px;">
-            <a href="${safeTrackingUrl}" class="btn">${options.langCopy.viewOrderStatus}</a>
+            ${trackButtonHtml}<a href="${safeOrderStatusUrl}" class="btn" style="margin:0 6px 8px;">${options.langCopy.viewOrderStatus}</a>
           </div>
         </td></tr>
         <tr><td class="footer" align="center" style="padding:17px 24px;background:#fff1f6;color:#757082;font-size:11px;line-height:1.5;text-align:center;">

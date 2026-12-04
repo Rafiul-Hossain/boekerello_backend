@@ -54,6 +54,9 @@ export class PrintOrder {
   @Prop()
   trackingUrl?: string;
 
+  @Prop({ trim: true })
+  trackingNumber?: string;
+
   @Prop({ index: true })
   stripeSessionId?: string;
 
