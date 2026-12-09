@@ -9,7 +9,7 @@ import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
     bufferLogs: true,
-    rawBody: true, // required for Stripe Webhook Signature verification
+    rawBody: true, // required for Stripe Webhook Signature verificationn
   });
 
   const configService = app.get(ConfigService);
