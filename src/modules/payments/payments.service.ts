@@ -47,6 +47,16 @@ export class PaymentsService {
     return Math.round(amount * 100);
   }
 
+  /** Adds the VAT rate (Stripe tax rate id from env) to every checkout line item. */
+  private withTax(
+    items: Stripe.Checkout.SessionCreateParams.LineItem[],
+  ): Stripe.Checkout.SessionCreateParams.LineItem[] {
+    const taxRateId = this.configService.get<string>('STRIPE_TAX_RATE_ID');
+    return taxRateId
+      ? items.map((item) => ({ ...item, tax_rates: [taxRateId] }))
+      : items;
+  }
+
   private roundMoney(amount: number) {
     return Math.round(amount * 100) / 100;
   }
@@ -79,16 +89,19 @@ export class PaymentsService {
     const session = await this.stripe.checkout.sessions.create({
       mode: 'payment',
       customer_email: await this.getEmail(userId),
-      line_items: [
+      line_items: this.withTax([
         {
           quantity: 1,
           price_data: {
             currency: PRICING.CURRENCY,
             unit_amount: this.toCents(PRICING.BOOK_GENERATION_AMOUNT),
-            product_data: { name: 'Personalized storybook generation' },
+            product_data: {
+              name: 'Personalized storybook generation',
+              description: PRICING.VAT_NOTE,
+            },
           },
         },
-      ],
+      ]),
       client_reference_id: userId,
       metadata: { type: PAYMENT_TYPE.GENERATION, bookId, userId },
       success_url: `${this.frontendUrl}/payment/success?session_id={CHECKOUT_SESSION_ID}&book_id=${bookId}`,
@@ -216,7 +229,7 @@ export class PaymentsService {
       const session = await this.stripe.checkout.sessions.create({
         mode: 'payment',
         customer_email: customerEmail,
-        line_items: [
+        line_items: this.withTax([
           ...checkoutItems.map((item) => ({
             quantity: item.quantity,
             price_data: {
@@ -224,6 +237,7 @@ export class PaymentsService {
               unit_amount: this.toCents(item.pricePerCopy),
               product_data: {
                 name: item.bookTitle || 'Personalized hardcopy storybook',
+                description: PRICING.VAT_NOTE,
               },
             },
           })),
@@ -233,7 +247,7 @@ export class PaymentsService {
                 price_data: {
                   currency: PRICING.CURRENCY,
                   unit_amount: this.toCents(PRICING.GIFT_BOX_PRICE_PER_COPY),
-                  product_data: { name: 'Gift box' },
+                  product_data: { name: 'Gift box', description: PRICING.VAT_NOTE },
                 },
               }))
             : []),
@@ -244,10 +258,11 @@ export class PaymentsService {
               unit_amount: this.toCents(shippingFee),
               product_data: {
                 name: `Shipping (${dto.shippingAddress.country})`,
+                description: PRICING.VAT_NOTE,
               },
             },
           },
-        ],
+        ]),
         client_reference_id: userId,
         metadata: { type: PAYMENT_TYPE.PRINT, userId },
         success_url: `${this.frontendUrl}/payment/success?session_id={CHECKOUT_SESSION_ID}`,
