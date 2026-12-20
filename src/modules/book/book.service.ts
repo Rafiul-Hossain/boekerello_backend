@@ -368,9 +368,9 @@ export class BookService {
     }
 
     // A running generation can take a long time. Treat GENERATING as stuck
-    // only once the AI call timeout (20 min) has clearly passed.
+    // after allowing a 5-minute buffer beyond the 35-minute AI request timeout.
     if (book.status === BookStatus.GENERATING) {
-      const stuckAfterMs = 25 * 60_000;
+      const stuckAfterMs = 40 * 60_000;
       const lastUpdate = (book as any).updatedAt?.getTime?.() ?? 0;
       if (Date.now() - lastUpdate < stuckAfterMs) {
         throw new BadRequestException(
@@ -733,7 +733,7 @@ export class BookService {
                 }
               : {}),
           },
-          timeout: 20 * 60_000, // illustrations take about 2 minutes per page
+          timeout: 35 * 60_000, // illustrations take about 2 minutes per page
         });
         break; // Successful response received from AI server
       } catch (err: any) {
