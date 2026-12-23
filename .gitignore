@@ -58,3 +58,4 @@ config.bat
 
 # local env files (secrets)
 !.env.example
+.env
